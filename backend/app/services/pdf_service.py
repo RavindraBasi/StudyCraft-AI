@@ -1,10 +1,19 @@
+import logging
 from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+import pymupdf
 import pypdf
-from typing import List, Dict, Any, Tuple
+
+from app.services.text_cleaning_service import PROCESSING_VERSION
+
+logger = logging.getLogger(__name__)
+
 
 class PDFProcessingError(Exception):
     """Custom exception for PDF validation or parsing failures."""
     pass
+
 
 def validate_pdf_file(file_path: Path) -> Tuple[bool, str]:
     """
@@ -46,11 +55,37 @@ def validate_pdf_file(file_path: Path) -> Tuple[bool, str]:
     return True, ""
 
 
+def extract_printed_page_labels(reader: pypdf.PdfReader) -> List[Optional[str]]:
+    """
+    Return explicit PDF /PageLabels strings when defined in the PDF catalog.
+    Returns None entries when the PDF does not define printed page labels
+    (never invents printed labels).
+    """
+    total = len(reader.pages)
+    try:
+        root = reader.trailer.get("/Root") if reader.trailer else None
+        if root is None:
+            return [None] * total
+        if hasattr(root, "get_object"):
+            root = root.get_object()
+        if not isinstance(root, dict) or "/PageLabels" not in root:
+            return [None] * total
+
+        labels = list(reader.page_labels)
+        if len(labels) != total:
+            return [None] * total
+        return [str(lbl).strip() or None for lbl in labels]
+    except Exception as exc:
+        logger.debug("Could not extract PDF /PageLabels: %s", type(exc).__name__)
+        return [None] * total
+
+
 def extract_pages_from_pdf(file_path: Path) -> List[Dict[str, Any]]:
     """
-    Extracts text page by page from the PDF.
-    Preserves page numbers (1-based).
-    Returns list of page info dicts with page boundaries preserved.
+    Extracts text page by page from the PDF preserving original raw text,
+    1-based physical page numbers, and explicit printed PDF page labels when present.
+    Falls back to PyMuPDF on an individual page only if pypdf yields empty text
+    or raises while PyMuPDF extracts selectable text.
     """
     is_valid, error_msg = validate_pdf_file(file_path)
     if not is_valid:
@@ -58,27 +93,51 @@ def extract_pages_from_pdf(file_path: Path) -> List[Dict[str, Any]]:
 
     try:
         reader = pypdf.PdfReader(str(file_path))
-        pages_data = []
+        printed_labels = extract_printed_page_labels(reader)
+        pages_data: List[Dict[str, Any]] = []
+        mu_doc: Optional[pymupdf.Document] = None
 
-        for i, page in enumerate(reader.pages):
-            page_number = i + 1
-            try:
-                text = page.extract_text() or ""
-            except Exception:
-                text = ""
+        try:
+            for i, page in enumerate(reader.pages):
+                page_number = i + 1
+                method = "pypdf"
+                try:
+                    text = page.extract_text() or ""
+                except Exception:
+                    text = ""
 
-            cleaned_text = text.strip()
-            is_empty = len(cleaned_text) == 0
-            char_count = len(cleaned_text)
-            word_count = len(cleaned_text.split()) if cleaned_text else 0
+                # Selective PyMuPDF fallback when pypdf fails to read selectable text
+                if not text.strip():
+                    try:
+                        if mu_doc is None:
+                            mu_doc = pymupdf.open(str(file_path))
+                        mu_text = mu_doc[i].get_text("text") or ""
+                        if mu_text.strip():
+                            text = mu_text
+                            method = "pymupdf_fallback"
+                    except Exception:
+                        pass
 
-            pages_data.append({
-                "page_number": page_number,
-                "text_content": cleaned_text,
-                "char_count": char_count,
-                "word_count": word_count,
-                "is_empty": is_empty
-            })
+                raw_text = text.strip()
+                is_empty = len(raw_text) == 0
+                char_count = len(raw_text)
+                word_count = len(raw_text.split()) if raw_text else 0
+
+                pages_data.append({
+                    "page_number": page_number,
+                    "printed_page_label": printed_labels[i] if i < len(printed_labels) else None,
+                    "text_content": raw_text,
+                    "raw_text": raw_text,
+                    "char_count": char_count,
+                    "raw_char_count": char_count,
+                    "word_count": word_count,
+                    "is_empty": is_empty,
+                    "extraction_method": method,
+                    "processing_version": PROCESSING_VERSION,
+                })
+        finally:
+            if mu_doc is not None:
+                mu_doc.close()
 
         return pages_data
 
@@ -88,14 +147,16 @@ def extract_pages_from_pdf(file_path: Path) -> List[Dict[str, Any]]:
         raise PDFProcessingError(f"Error during page text extraction: {str(e)}")
 
 
-def create_text_previews(pages_data: List[Dict[str, Any]], max_previews: int = 5, preview_char_limit: int = 200) -> List[Dict[str, Any]]:
-    """
-    Generates text previews for the first N pages of the extracted PDF.
-    """
+def create_text_previews(
+    pages_data: List[Dict[str, Any]],
+    max_previews: int = 5,
+    preview_char_limit: int = 200,
+) -> List[Dict[str, Any]]:
+    """Generates text previews for the first N pages of the extracted PDF."""
     previews = []
     for p in pages_data[:max_previews]:
         page_num = p["page_number"]
-        text = p["text_content"]
+        text = p.get("text_content", "")
         is_empty = p.get("is_empty", False)
 
         if is_empty or not text:
@@ -106,7 +167,7 @@ def create_text_previews(pages_data: List[Dict[str, Any]], max_previews: int = 5
         previews.append({
             "page": page_num,
             "text_snippet": snippet,
-            "is_empty": is_empty
+            "is_empty": is_empty,
         })
 
     return previews

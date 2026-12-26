@@ -24,7 +24,8 @@ function renderHighlightedText(text, search) {
 }
 
 export default function ExtractedTextViewer({ documentDetail }) {
-  const [activeTab, setActiveTab] = useState('notes'); // 'pages' | 'chunks' | 'search' | 'notes'
+  const [activeTab, setActiveTab] = useState('pages'); // 'pages' | 'chunks' | 'search' | 'notes'
+  const [textViewMode, setTextViewMode] = useState('raw'); // 'raw' | 'cleaned'
   const [searchTerm, setSearchTerm] = useState('');
   const [copiedPageIndex, setCopiedPageIndex] = useState(null);
   const [copiedChunkId, setCopiedChunkId] = useState(null);
@@ -157,17 +158,49 @@ export default function ExtractedTextViewer({ documentDetail }) {
     );
   }
 
-  const { filename, status, error_message, pages = [] } = documentDetail;
+  const {
+    filename,
+    status,
+    error_message,
+    pages = [],
+    structure = [],
+    chapter_count = 0,
+    section_count = 0,
+    raw_char_count = 0,
+    cleaned_char_count = 0,
+    removed_hf_count = 0,
+    extraction_method,
+    processing_version,
+    cleaning_warnings = [],
+  } = documentDetail;
+
+  const hasProcessedText = pages.some((p) => p.cleaned_text !== null && p.cleaned_text !== undefined);
+  const effectiveRawChars = raw_char_count || pages.reduce((acc, p) => acc + (p.char_count || 0), 0);
+
+  const handleJumpToPage = (pageNum) => {
+    setSearchTerm('');
+    const el = document.getElementById(`textbook-page-${pageNum}`);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
 
   const totalWords = pages.reduce((acc, p) => acc + (p.word_count || 0), 0);
   const totalChars = pages.reduce((acc, p) => acc + (p.char_count || 0), 0);
 
-  const filteredPages = pages.filter((p) =>
-    searchTerm.trim() === ''
-      ? true
-      : p.text_content.toLowerCase().includes(searchTerm.trim().toLowerCase()) ||
-        `page ${p.page_number}`.includes(searchTerm.trim().toLowerCase())
-  );
+  const filteredPages = pages.filter((p) => {
+    if (searchTerm.trim() === '') return true;
+    const displayed =
+      textViewMode === 'cleaned' && p.cleaned_text ? p.cleaned_text : p.text_content;
+    const needle = searchTerm.trim().toLowerCase();
+    return (
+      displayed.toLowerCase().includes(needle) ||
+      `page ${p.page_number}`.includes(needle) ||
+      (p.printed_page_label && p.printed_page_label.toLowerCase().includes(needle)) ||
+      (p.chapter_title && p.chapter_title.toLowerCase().includes(needle)) ||
+      (p.section_title && p.section_title.toLowerCase().includes(needle))
+    );
+  });
 
   const filteredChunks = chunks.filter((c) =>
     searchTerm.trim() === ''
@@ -713,47 +746,193 @@ export default function ExtractedTextViewer({ documentDetail }) {
 
       {/* 4. EXTRACTED PAGES TAB */}
       {activeTab === 'pages' && (
-        filteredPages.length === 0 ? (
-          <div className="empty-state" style={{ padding: '2rem' }}>
-            <p>No pages matched your filter "{searchTerm}".</p>
-            <button className="btn btn-secondary btn-sm" onClick={() => setSearchTerm('')}>
-              Clear Search Filter
-            </button>
+        <div>
+          {/* Phase 2B: Text View Selector & Extraction Info Strip */}
+          <div className="p2b-toolbar">
+            <div className="p2b-mode-toggle" role="tablist" aria-label="Text view selector">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={textViewMode === 'raw'}
+                className={`btn btn-sm ${textViewMode === 'raw' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setTextViewMode('raw')}
+              >
+                Original Text
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={textViewMode === 'cleaned'}
+                className={`btn btn-sm ${textViewMode === 'cleaned' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setTextViewMode('cleaned')}
+                disabled={!hasProcessedText}
+                title={
+                  hasProcessedText
+                    ? 'Show conservatively cleaned text used for indexing'
+                    : 'Reprocess this textbook to generate cleaned text'
+                }
+              >
+                Cleaned Text
+              </button>
+            </div>
+
+            <div className="p2b-stats-strip">
+              <span>Raw: <strong>{effectiveRawChars.toLocaleString()}</strong> chars</span>
+              {hasProcessedText && (
+                <>
+                  <span>•</span>
+                  <span>Cleaned: <strong>{cleaned_char_count.toLocaleString()}</strong> chars</span>
+                </>
+              )}
+              {removed_hf_count > 0 && (
+                <>
+                  <span>•</span>
+                  <span>Removed H/F: <strong>{removed_hf_count}</strong></span>
+                </>
+              )}
+              <span>•</span>
+              <span>Chapters: <strong>{chapter_count}</strong></span>
+              <span>•</span>
+              <span>Sections: <strong>{section_count}</strong></span>
+              {extraction_method && (
+                <>
+                  <span>•</span>
+                  <span>Method: <code>{extraction_method}</code></span>
+                </>
+              )}
+            </div>
           </div>
-        ) : (
-          <div>
-            {filteredPages.map((page) => (
-              <div key={page.id || page.page_number} className="page-card">
-                <div className="page-header">
-                  <span className="page-num-tag">Page {page.page_number} of {pages.length}</span>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-                    <span className="page-stats">
-                      {page.word_count} words | {page.char_count} chars
-                    </span>
+          {!hasProcessedText && !processing_version && (
+            <div className="p2b-notice">
+              This textbook was uploaded before cleaned text and structure detection were enabled.
+              Use <strong>Reprocess Textbook</strong> from the library details panel to generate cleaned text and detected chapters.
+            </div>
+          )}
 
-                    <button
-                      className="btn btn-secondary"
-                      style={{ padding: '0.25rem 0.6rem', fontSize: '0.75rem' }}
-                      onClick={() => handleCopyPage(page.text_content, page.page_number)}
-                    >
-                      {copiedPageIndex === page.page_number ? <Check size={12} /> : <Copy size={12} />}
-                      {copiedPageIndex === page.page_number ? 'Copied' : 'Copy Page'}
-                    </button>
-                  </div>
-                </div>
+          {cleaning_warnings && cleaning_warnings.length > 0 && (
+            <div className="p2b-notice">
+              {cleaning_warnings.map((w, idx) => (
+                <div key={idx}>{w}</div>
+              ))}
+            </div>
+          )}
 
-                {page.is_empty ? (
-                  <p className="page-text empty-notice">[No text detected on this page]</p>
-                ) : (
-                  <div className="page-text">
-                    {renderHighlightedText(page.text_content, searchTerm)}
-                  </div>
-                )}
+          {/* Phase 2B: Document Structure Navigation */}
+          {Array.isArray(structure) && structure.length > 0 && (
+            <div className="p2b-structure-panel">
+              <div className="p2b-structure-title">
+                Detected Structure ({chapter_count} chapters, {section_count} sections)
               </div>
-            ))}
-          </div>
-        )
+              <ul className="p2b-structure-list">
+                {structure.map((item, idx) => (
+                  <li
+                    key={`${item.page_number}-${idx}`}
+                    className={`p2b-structure-item level-${Math.min(item.level || 1, 4)}`}
+                  >
+                    <button
+                      type="button"
+                      className="p2b-structure-link"
+                      onClick={() => handleJumpToPage(item.page_number)}
+                    >
+                      <span className="p2b-heading-text">
+                        {item.number && !item.title.startsWith(item.number)
+                          ? `${item.number} `
+                          : ''}
+                        {item.title}
+                      </span>
+                      <span className="p2b-page-ref">
+                        PDF p.{item.page_number}
+                        {item.printed_page_label ? ` (printed ${item.printed_page_label})` : ''}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {filteredPages.length === 0 ? (
+            <div className="empty-state" style={{ padding: '2rem' }}>
+              <p>No pages matched your filter "{searchTerm}".</p>
+              <button className="btn btn-secondary btn-sm" onClick={() => setSearchTerm('')}>
+                Clear Search Filter
+              </button>
+            </div>
+          ) : (
+            <div>
+              {filteredPages.map((page) => {
+                const useCleaned =
+                  textViewMode === 'cleaned' &&
+                  page.cleaned_text !== null &&
+                  page.cleaned_text !== undefined;
+                const displayText = useCleaned ? page.cleaned_text : page.text_content;
+                const displayChars = useCleaned
+                  ? (page.cleaned_char_count ?? displayText.length)
+                  : page.char_count;
+                const displayWarnings = Array.isArray(page.cleaning_warnings)
+                  ? page.cleaning_warnings
+                  : [];
+
+                return (
+                  <div
+                    key={page.id || page.page_number}
+                    id={`textbook-page-${page.page_number}`}
+                    className="page-card"
+                  >
+                    <div className="page-header">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                        <span className="page-num-tag">
+                          Page {page.page_number} of {pages.length}
+                          {page.printed_page_label ? ` • Printed: ${page.printed_page_label}` : ''}
+                        </span>
+                        {page.chapter_title && (
+                          <span className="p2b-context-tag" title={page.chapter_title}>
+                            {page.chapter_title}
+                          </span>
+                        )}
+                        {page.section_title && (
+                          <span className="p2b-context-tag secondary" title={page.section_title}>
+                            {page.section_title}
+                          </span>
+                        )}
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                        <span className="page-stats">
+                          {useCleaned ? 'Cleaned' : 'Original'} | {displayChars} chars
+                        </span>
+
+                        <button
+                          className="btn btn-secondary"
+                          style={{ padding: '0.25rem 0.6rem', fontSize: '0.75rem' }}
+                          onClick={() => handleCopyPage(displayText, page.page_number)}
+                        >
+                          {copiedPageIndex === page.page_number ? <Check size={12} /> : <Copy size={12} />}
+                          {copiedPageIndex === page.page_number ? 'Copied' : 'Copy Page'}
+                        </button>
+                      </div>
+                    </div>
+
+                    {useCleaned && displayWarnings.length > 0 && (
+                      <div className="p2b-page-warning">
+                        {displayWarnings.join(' ')}
+                      </div>
+                    )}
+
+                    {page.is_empty ? (
+                      <p className="page-text empty-notice">[No text detected on this page]</p>
+                    ) : (
+                      <div className="page-text">
+                        {renderHighlightedText(displayText, searchTerm)}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       )}
     </div>
   );

@@ -1,6 +1,29 @@
+import json
 from datetime import datetime
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, ConfigDict, Field, computed_field
+
+
+def _safe_json_list(raw: Optional[str]) -> List[Any]:
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(raw)
+        return parsed if isinstance(parsed, list) else []
+    except Exception:
+        return []
+
+
+class StructureHeadingSchema(BaseModel):
+    type: str
+    level: int
+    number: Optional[str] = None
+    title: str
+    raw_heading: Optional[str] = None
+    page_number: int
+    printed_page_label: Optional[str] = None
+    detection_method: str
+    confidence: str
 
 
 class PageSchema(BaseModel):
@@ -11,6 +34,16 @@ class PageSchema(BaseModel):
     text_content: str = Field(..., alias="text_content")
     is_empty: bool = False
 
+    # Phase 2B: Processed text, printed page label & heading context
+    cleaned_text: Optional[str] = None
+    cleaned_char_count: Optional[int] = None
+    printed_page_label: Optional[str] = None
+    extraction_method: Optional[str] = None
+    processing_version: Optional[str] = None
+    cleaning_warnings_json: Optional[str] = Field(default=None, exclude=True)
+    chapter_title: Optional[str] = None
+    section_title: Optional[str] = None
+
     @computed_field
     @property
     def page(self) -> int:
@@ -20,6 +53,21 @@ class PageSchema(BaseModel):
     @property
     def text(self) -> str:
         return self.text_content
+
+    @computed_field
+    @property
+    def raw_text(self) -> str:
+        return self.text_content
+
+    @computed_field
+    @property
+    def raw_char_count(self) -> int:
+        return self.char_count
+
+    @computed_field
+    @property
+    def cleaning_warnings(self) -> List[str]:
+        return [str(w) for w in _safe_json_list(self.cleaning_warnings_json)]
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
@@ -122,6 +170,32 @@ class DocumentSchema(BaseModel):
     chunk_count: int = 0
     text_coverage_pct: float = 0.0
 
+    # Phase 2B: Cleaning & structure summary
+    raw_char_count: int = 0
+    cleaned_char_count: int = 0
+    removed_hf_count: int = 0
+    chapter_count: int = 0
+    section_count: int = 0
+    extraction_method: Optional[str] = None
+    structure_detection_method: Optional[str] = None
+    processing_version: Optional[str] = None
+    processing_duration_ms: Optional[int] = None
+    cleaning_warnings_json: Optional[str] = Field(default=None, exclude=True)
+
+    @computed_field
+    @property
+    def text_reduction_pct(self) -> float:
+        raw_c = self.raw_char_count or self.total_chars or 0
+        clean_c = self.cleaned_char_count or 0
+        if raw_c > 0 and clean_c > 0:
+            return round(max(0.0, ((raw_c - clean_c) / raw_c) * 100.0), 1)
+        return 0.0
+
+    @computed_field
+    @property
+    def cleaning_warnings(self) -> List[str]:
+        return [str(w) for w in _safe_json_list(self.cleaning_warnings_json)]
+
     @computed_field
     @property
     def avg_chars_per_page(self) -> float:
@@ -147,6 +221,12 @@ class DocumentSchema(BaseModel):
 class DocumentDetailSchema(DocumentSchema):
     pages: List[PageSchema] = []
     images: List[DocumentImageSchema] = []
+    structure_json: Optional[str] = Field(default=None, exclude=True)
+
+    @computed_field
+    @property
+    def structure(self) -> List[Dict[str, Any]]:
+        return _safe_json_list(self.structure_json)
 
 
 class DocumentUploadResponseSchema(DocumentDetailSchema):
@@ -171,6 +251,18 @@ class ExtractionResultSchema(BaseModel):
     indexing_status: str = "pending"
     error_message: Optional[str] = None
     extraction_warnings: List[str] = []
+    raw_char_count: int = 0
+    cleaned_char_count: int = 0
+    text_reduction_pct: float = 0.0
+    removed_hf_count: int = 0
+    chapter_count: int = 0
+    section_count: int = 0
+    extraction_method: Optional[str] = None
+    structure_detection_method: Optional[str] = None
+    processing_version: Optional[str] = None
+    processing_duration_ms: Optional[int] = None
+    cleaning_warnings: List[str] = []
+    structure: List[Dict[str, Any]] = []
     pages: List[PageSchema]
     preview: List[PagePreviewSchema]
     images: List[DocumentImageSchema] = []

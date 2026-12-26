@@ -44,6 +44,31 @@ PHASE_2A_DOCUMENT_COLUMNS: Dict[str, str] = {
     "text_coverage_pct": "FLOAT DEFAULT 0.0",
 }
 
+PHASE_2B_DOCUMENT_COLUMNS: Dict[str, str] = {
+    "raw_char_count": "INTEGER DEFAULT 0",
+    "cleaned_char_count": "INTEGER DEFAULT 0",
+    "removed_hf_count": "INTEGER DEFAULT 0",
+    "chapter_count": "INTEGER DEFAULT 0",
+    "section_count": "INTEGER DEFAULT 0",
+    "extraction_method": "TEXT",
+    "structure_detection_method": "TEXT",
+    "processing_version": "TEXT",
+    "processing_duration_ms": "INTEGER",
+    "structure_json": "TEXT",
+    "cleaning_warnings_json": "TEXT",
+}
+
+PHASE_2B_PAGE_COLUMNS: Dict[str, str] = {
+    "cleaned_text": "TEXT",
+    "cleaned_char_count": "INTEGER",
+    "printed_page_label": "TEXT",
+    "extraction_method": "TEXT",
+    "processing_version": "TEXT",
+    "cleaning_warnings_json": "TEXT",
+    "chapter_title": "TEXT",
+    "section_title": "TEXT",
+}
+
 _ACTIVE_STATUS_SQL = ", ".join(f"'{s}'" for s in ACTIVE_DOCUMENT_STATUSES)
 
 
@@ -69,11 +94,26 @@ def run_phase2a_migrations(engine: Engine, upload_dir: Path) -> Dict[str, Any]:
     existing_cols = {col["name"] for col in inspector.get_columns("documents")}
 
     with engine.begin() as conn:
-        # 1. Add missing columns idempotently
-        for col_name, col_type in PHASE_2A_DOCUMENT_COLUMNS.items():
+        # 1. Add missing columns idempotently (Phase 2A + Phase 2B)
+        for col_name, col_type in {**PHASE_2A_DOCUMENT_COLUMNS, **PHASE_2B_DOCUMENT_COLUMNS}.items():
             if col_name not in existing_cols:
                 conn.execute(text(f"ALTER TABLE documents ADD COLUMN {col_name} {col_type}"))
                 report["added_columns"].append(col_name)
+
+        if "document_pages" in inspector.get_table_names():
+            existing_page_cols = {col["name"] for col in inspector.get_columns("document_pages")}
+            for col_name, col_type in PHASE_2B_PAGE_COLUMNS.items():
+                if col_name not in existing_page_cols:
+                    conn.execute(text(f"ALTER TABLE document_pages ADD COLUMN {col_name} {col_type}"))
+                    report["added_columns"].append(f"document_pages.{col_name}")
+
+        # Keep raw_char_count synced for legacy rows without overwriting text
+        conn.execute(
+            text(
+                "UPDATE documents SET raw_char_count = total_chars "
+                "WHERE (raw_char_count IS NULL OR raw_char_count = 0) AND total_chars > 0"
+            )
+        )
 
         # 2. Ensure non-unique lookup index always exists
         conn.execute(

@@ -2,9 +2,10 @@
 
 StudyCraft AI is a textbook-grounded, RAG-powered academic study assistant. Upload digital PDF textbooks to extract text and embedded figures, index chunks into a local ChromaDB vector store with local ONNX embeddings (`Xenova/all-MiniLM-L6-v2`), run semantic search with page citations, and generate structured 8-section exam study notes powered by Google Gemini.
 
-> For audit, stability, and document management reports, see:
+> For audit, stability, and phase reports, see:
 > * [`docs/PHASE_01_STABILITY_REPORT.md`](docs/PHASE_01_STABILITY_REPORT.md)
 > * [`docs/PHASE_02A_DOCUMENT_MANAGEMENT_REPORT.md`](docs/PHASE_02A_DOCUMENT_MANAGEMENT_REPORT.md)
+> * [`docs/PHASE_02B_TEXT_PROCESSING_REPORT.md`](docs/PHASE_02B_TEXT_PROCESSING_REPORT.md)
 
 ---
 
@@ -113,7 +114,7 @@ Open `http://localhost:5173` in your browser.
 
 ```powershell
 cd backend
-.\venv\Scripts\python.exe -m pytest tests\test_phase1_stability.py tests\test_phase2a_document_management.py -v
+.\venv\Scripts\python.exe -m pytest tests\test_phase1_stability.py tests\test_phase2a_document_management.py tests\test_phase2b_text_processing.py -v
 ```
 
 ### Run Standalone Database Migration & Backfill Report (Optional)

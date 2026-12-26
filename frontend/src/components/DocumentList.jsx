@@ -256,6 +256,25 @@ export default function DocumentList({
                       <dt>Chunks</dt>
                       <dd>{doc.chunk_count ?? 0}</dd>
 
+                      {(doc.chapter_count > 0 || doc.section_count > 0) && (
+                        <>
+                          <dt>Structure</dt>
+                          <dd>
+                            {doc.chapter_count ?? 0} chapters, {doc.section_count ?? 0} sections
+                          </dd>
+                        </>
+                      )}
+
+                      {doc.cleaned_char_count > 0 && (
+                        <>
+                          <dt>Text chars</dt>
+                          <dd>
+                            {(doc.raw_char_count || doc.total_chars || 0).toLocaleString()} raw /{' '}
+                            {doc.cleaned_char_count.toLocaleString()} cleaned
+                          </dd>
+                        </>
+                      )}
+
                       <dt>Indexing</dt>
                       <dd className="doc-indexing-val">{doc.indexing_status || 'pending'}</dd>
                     </dl>

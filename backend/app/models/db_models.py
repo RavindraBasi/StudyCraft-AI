@@ -65,9 +65,23 @@ class Document(Base):
     chunk_count = Column(Integer, default=0)
     text_coverage_pct = Column(Float, default=0.0)
 
+    # Phase 2B: Cleaning & textbook structure summary
+    raw_char_count = Column(Integer, default=0)
+    cleaned_char_count = Column(Integer, default=0)
+    removed_hf_count = Column(Integer, default=0)
+    chapter_count = Column(Integer, default=0)
+    section_count = Column(Integer, default=0)
+    extraction_method = Column(String, nullable=True)
+    structure_detection_method = Column(String, nullable=True)
+    processing_version = Column(String, nullable=True)
+    processing_duration_ms = Column(Integer, nullable=True)
+    structure_json = Column(Text, nullable=True)
+    cleaning_warnings_json = Column(Text, nullable=True)
+
     pages = relationship("DocumentPage", back_populates="document", cascade="all, delete-orphan")
     chunks = relationship("DocumentChunk", back_populates="document", cascade="all, delete-orphan")
     images = relationship("DocumentImage", back_populates="document", cascade="all, delete-orphan")
+
 
 class DocumentPage(Base):
     __tablename__ = "document_pages"
@@ -77,8 +91,19 @@ class DocumentPage(Base):
     page_number = Column(Integer, nullable=False)
     char_count = Column(Integer, default=0)
     word_count = Column(Integer, default=0)
+    # Original raw extracted text (always preserved unmodified for citations & debugging)
     text_content = Column(Text, nullable=False, default="")
     is_empty = Column(Boolean, default=False)
+
+    # Phase 2B: Processed text, printed page label, and nearest detected heading context
+    cleaned_text = Column(Text, nullable=True)
+    cleaned_char_count = Column(Integer, nullable=True)
+    printed_page_label = Column(String, nullable=True)
+    extraction_method = Column(String, nullable=True)
+    processing_version = Column(String, nullable=True)
+    cleaning_warnings_json = Column(Text, nullable=True)
+    chapter_title = Column(String, nullable=True)
+    section_title = Column(String, nullable=True)
 
     document = relationship("Document", back_populates="pages")
 
