@@ -329,26 +329,55 @@ class SearchResultChunkSchema(BaseModel):
     content_type: Optional[str] = None
     chunking_strategy: Optional[str] = None
     chunking_version: Optional[str] = None
-    distance: float
-    similarity_score: float
-    relevance_percentage: str
+    distance: float = 0.0
+    similarity_score: float = 0.0
+    relevance_percentage: str = ""
+    # Phase 3A: Retrieval diagnostics (clearly separated score scales)
+    dense_rank: Optional[int] = None
+    dense_similarity: Optional[float] = None
+    sparse_rank: Optional[int] = None
+    sparse_score: Optional[float] = None
+    rrf_score: Optional[float] = None
+    retrieval_strategy: Optional[str] = None
+    retrieval_sources: List[str] = []
+
 
 class SearchRequestSchema(BaseModel):
     query: str = Field(..., min_length=1, description="Topic or question to search for in textbooks")
     top_k: int = Field(5, ge=1, le=20, description="Number of relevant chunks to retrieve")
     document_id: Optional[str] = Field(None, description="Optional document ID to restrict search scope")
+    strategy: Optional[str] = Field(
+        None,
+        pattern="^(dense|sparse|hybrid)$",
+        description="Retrieval strategy: dense, sparse, or hybrid (RRF)",
+    )
+
 
 class SearchResponseSchema(BaseModel):
     query: str
     total_results: int
     results: List[SearchResultChunkSchema]
     textbook_images: List[DocumentImageSchema] = []
+    # Phase 3A: Diagnostics
+    requested_strategy: Optional[str] = None
+    actual_strategy: Optional[str] = None
+    degraded: bool = False
+    degraded_reason: Optional[str] = None
+    rrf_k: Optional[int] = None
+    search_duration_ms: Optional[float] = None
+
 
 class GenerateNotesRequestSchema(BaseModel):
     topic: str = Field(..., min_length=1, description="Topic to generate exam notes for")
     document_id: Optional[str] = Field(None, description="Optional document ID to restrict textbook retrieval")
     top_k: int = Field(6, ge=1, le=15, description="Number of textbook chunks to use as context")
     api_key: Optional[str] = Field(None, description="Optional Gemini API key override")
+    strategy: Optional[str] = Field(
+        None,
+        pattern="^(dense|sparse|hybrid)$",
+        description="Retrieval strategy: dense, sparse, or hybrid (RRF)",
+    )
+
 
 class GenerateNotesResponseSchema(BaseModel):
     topic: str
@@ -361,6 +390,9 @@ class GenerateNotesResponseSchema(BaseModel):
     retrieved_chunks: List[SearchResultChunkSchema]
     textbook_images: List[DocumentImageSchema] = []
     web_images: List[WebImageSchema] = []
+    retrieval_strategy: Optional[str] = None
+    degraded: bool = False
+    degraded_reason: Optional[str] = None
 
 
 

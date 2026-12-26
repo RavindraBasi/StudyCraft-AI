@@ -229,7 +229,8 @@ def generate_exam_notes(
     topic: str,
     document_id: Optional[str] = None,
     top_k: int = 6,
-    api_key: Optional[str] = None
+    api_key: Optional[str] = None,
+    strategy: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Complete RAG Notes Generation Pipeline:
@@ -256,12 +257,29 @@ def generate_exam_notes(
             status_code=503,
         )
 
-    # Step 1 & 2: Semantic Vector Retrieval from ChromaDB
-    retrieved_chunks = search_similar_chunks(
-        query=topic.strip(),
-        top_k=top_k,
-        document_id=document_id
-    )
+    # Step 1 & 2: Retrieve grounded textbook chunks using configured strategy (hybrid/dense/sparse)
+    retrieval_strategy_used = strategy
+    retrieval_degraded = False
+    retrieval_degraded_reason: Optional[str] = None
+    if strategy is not None:
+        from app.services.hybrid_retrieval_service import retrieve_chunks
+        ret = retrieve_chunks(
+            query=topic.strip(),
+            top_k=top_k,
+            document_id=document_id,
+            strategy=strategy,
+        )
+        retrieved_chunks = ret["results"]
+        retrieval_strategy_used = ret["actual_strategy"]
+        retrieval_degraded = ret["degraded"]
+        retrieval_degraded_reason = ret["degraded_reason"]
+    else:
+        retrieved_chunks = search_similar_chunks(
+            query=topic.strip(),
+            top_k=top_k,
+            document_id=document_id
+        )
+        retrieval_strategy_used = "dense"
 
     # Filter out any documents that are not in an eligible indexed state
     if retrieved_chunks:
@@ -448,7 +466,10 @@ Please generate the complete study notes following the 8 required sections (Defi
                     "sections": parsed_sections,
                     "retrieved_chunks": retrieved_chunks,
                     "textbook_images": textbook_images,
-                    "web_images": web_images
+                    "web_images": web_images,
+                    "retrieval_strategy": retrieval_strategy_used,
+                    "degraded": retrieval_degraded,
+                    "degraded_reason": retrieval_degraded_reason,
                 }
             except GeminiServiceError:
                 raise

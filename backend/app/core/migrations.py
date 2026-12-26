@@ -334,6 +334,15 @@ def run_phase2a_migrations(engine: Engine, upload_dir: Path) -> Dict[str, Any]:
             )
             report["unique_index_created"] = True
 
+    # 5. Ensure SQLite FTS5 sparse index exists and backfill missing eligible documents
+    try:
+        from app.services.sparse_retrieval_service import backfill_sparse_index
+
+        report["sparse_backfill"] = backfill_sparse_index(engine)
+    except Exception as exc:
+        logger.warning("FTS5 sparse index backfill skipped: %s", type(exc).__name__)
+        report["sparse_backfill"] = {"error": type(exc).__name__}
+
     return report
 
 

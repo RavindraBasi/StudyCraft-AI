@@ -34,6 +34,7 @@ from app.models.schemas import (
 )
 from app.services.chunking_service import chunk_document_pages
 from app.services.document_structure_service import detect_document_structure
+from app.services.hybrid_retrieval_service import RetrievalServiceError, retrieve_chunks
 from app.services.image_service import extract_images_from_pdf, get_document_images_from_db
 from app.services.metadata_service import (
     clean_display_title_from_filename,
@@ -46,6 +47,10 @@ from app.services.pdf_service import (
     create_text_previews,
     extract_pages_from_pdf,
     validate_pdf_file,
+)
+from app.services.sparse_retrieval_service import (
+    delete_document_sparse_index,
+    sync_document_sparse_index,
 )
 from app.services.text_cleaning_service import PROCESSING_VERSION, clean_document_pages
 from app.services.vector_service import (
@@ -593,6 +598,12 @@ async def upload_pdf(
         _apply_chunk_stats(doc_record, chunks_data, vector_count=verified_vectors)
         _apply_phase2b_summary(doc_record, pipeline, int((time.perf_counter() - total_t0) * 1000))
         db.commit()
+        try:
+            sync_document_sparse_index(db, reserved_doc_id)
+            db.commit()
+        except Exception:
+            logger.exception("Sparse FTS5 sync failed during upload for doc_id=%s", reserved_doc_id)
+            db.rollback()
         db.refresh(doc_record)
         return doc_record
 
@@ -785,6 +796,12 @@ def extract_document_text_endpoint(doc_id: str, db: Session = Depends(get_db)):
         _apply_chunk_stats(doc, chunks_data, vector_count=verified_vectors)
         _apply_phase2b_summary(doc, pipeline, int((time.perf_counter() - total_t0) * 1000))
         db.commit()
+        try:
+            sync_document_sparse_index(db, doc.id)
+            db.commit()
+        except Exception:
+            logger.exception("Sparse FTS5 sync failed during re-extract for doc_id=%s", doc.id)
+            db.rollback()
         db.refresh(doc)
 
         previews = create_text_previews(enriched_pages)
@@ -946,6 +963,12 @@ def chunk_document_endpoint(
     doc.chunk_count = len(db_chunks)
     _apply_chunk_stats(doc, chunks_data, vector_count=verified_vectors)
     db.commit()
+    try:
+        sync_document_sparse_index(db, doc.id)
+        db.commit()
+    except Exception:
+        logger.exception("Sparse FTS5 sync failed during re-chunk for doc_id=%s", doc.id)
+        db.rollback()
 
     return {
         "document_id": doc.id,
@@ -993,13 +1016,21 @@ def search_textbook_chunks_post(
     req: SearchRequestSchema,
     db: Session = Depends(get_db),
 ):
-    """Semantic search over indexed textbook chunks in ChromaDB."""
-    raw_results = search_similar_chunks(
-        query=req.query,
-        top_k=req.top_k,
-        document_id=req.document_id,
-    )
-    results = _filter_eligible_results(raw_results, db)
+    """Search textbook chunks using dense, sparse (BM25), or hybrid (RRF) retrieval."""
+    try:
+        retrieval = retrieve_chunks(
+            query=req.query,
+            top_k=req.top_k,
+            document_id=req.document_id,
+            strategy=req.strategy,
+            db=db,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except RetrievalServiceError as e:
+        raise HTTPException(status_code=e.status_code, detail=str(e))
+
+    results = retrieval["results"]
     textbook_images = _gather_images_for_results(results, req.document_id, db)
 
     return {
@@ -1007,6 +1038,12 @@ def search_textbook_chunks_post(
         "total_results": len(results),
         "results": results,
         "textbook_images": textbook_images,
+        "requested_strategy": retrieval["requested_strategy"],
+        "actual_strategy": retrieval["actual_strategy"],
+        "degraded": retrieval["degraded"],
+        "degraded_reason": retrieval["degraded_reason"],
+        "rrf_k": retrieval["rrf_k"],
+        "search_duration_ms": retrieval["search_duration_ms"],
     }
 
 
@@ -1015,15 +1052,24 @@ def search_textbook_chunks_get(
     query: str = Query(..., min_length=1),
     top_k: int = Query(5, ge=1, le=20),
     document_id: Optional[str] = None,
+    strategy: Optional[str] = Query(None, pattern="^(dense|sparse|hybrid)$"),
     db: Session = Depends(get_db),
 ):
-    """Semantic search endpoint with GET query parameter support."""
-    raw_results = search_similar_chunks(
-        query=query,
-        top_k=top_k,
-        document_id=document_id,
-    )
-    results = _filter_eligible_results(raw_results, db)
+    """Search endpoint with GET query parameter support."""
+    try:
+        retrieval = retrieve_chunks(
+            query=query,
+            top_k=top_k,
+            document_id=document_id,
+            strategy=strategy,
+            db=db,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except RetrievalServiceError as e:
+        raise HTTPException(status_code=e.status_code, detail=str(e))
+
+    results = retrieval["results"]
     textbook_images = _gather_images_for_results(results, document_id, db)
 
     return {
@@ -1031,6 +1077,12 @@ def search_textbook_chunks_get(
         "total_results": len(results),
         "results": results,
         "textbook_images": textbook_images,
+        "requested_strategy": retrieval["requested_strategy"],
+        "actual_strategy": retrieval["actual_strategy"],
+        "degraded": retrieval["degraded"],
+        "degraded_reason": retrieval["degraded_reason"],
+        "rrf_k": retrieval["rrf_k"],
+        "search_duration_ms": retrieval["search_duration_ms"],
     }
 
 
@@ -1068,6 +1120,11 @@ def delete_document(doc_id: str, db: Session = Depends(get_db)):
         delete_document_vectors(doc.id)
     except Exception:
         logger.exception("Chroma vector delete failed for doc_id=%s", doc.id)
+
+    try:
+        delete_document_sparse_index(db, doc.id)
+    except Exception:
+        logger.exception("Sparse FTS5 delete failed for doc_id=%s", doc.id)
 
     db.delete(doc)
     db.commit()

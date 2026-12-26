@@ -83,6 +83,15 @@ CHUNKING_MIN_TOKENS = _parse_int(os.getenv("CHUNKING_MIN_TOKENS", "24"), default
 CHUNKING_OVERLAP_TOKENS = _parse_int(os.getenv("CHUNKING_OVERLAP_TOKENS", "28"), default=28, min_value=0)
 CHUNKING_VERSION = "phase2c-v1"
 
+# Phase 3A: Sparse BM25 + Hybrid Reciprocal Rank Fusion retrieval settings
+_VALID_RETRIEVAL_STRATEGIES = {"dense", "sparse", "hybrid"}
+_raw_strategy = os.getenv("RETRIEVAL_STRATEGY", "hybrid").strip().lower()
+RETRIEVAL_STRATEGY = _raw_strategy if _raw_strategy in _VALID_RETRIEVAL_STRATEGIES else "hybrid"
+DENSE_CANDIDATE_K = _parse_int(os.getenv("DENSE_CANDIDATE_K", "20"), default=20, min_value=1)
+SPARSE_CANDIDATE_K = _parse_int(os.getenv("SPARSE_CANDIDATE_K", "20"), default=20, min_value=1)
+RRF_K = _parse_int(os.getenv("RRF_K", "60"), default=60, min_value=1)
+RETRIEVAL_TOP_K = _parse_int(os.getenv("RETRIEVAL_TOP_K", "5"), default=5, min_value=1)
+
 
 
 
