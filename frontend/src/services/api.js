@@ -113,11 +113,20 @@ export async function deleteDocument(docId) {
   return true;
 }
 
-export async function chunkDocument(docId, targetChunkSize = 500, chunkOverlap = 60) {
+export async function chunkDocument(
+  docId,
+  targetChunkSize = 500,
+  chunkOverlap = 60,
+  options = {}
+) {
   const params = new URLSearchParams({
     target_chunk_size: String(targetChunkSize),
     chunk_overlap: String(chunkOverlap),
   });
+  if (options.strategy) params.set('strategy', options.strategy);
+  if (options.targetTokens != null) params.set('target_tokens', String(options.targetTokens));
+  if (options.maxTokens != null) params.set('max_tokens', String(options.maxTokens));
+  if (options.overlapTokens != null) params.set('overlap_tokens', String(options.overlapTokens));
   const response = await fetch(`${API_BASE_URL}/documents/${docId}/chunk?${params.toString()}`, {
     method: 'POST',
   });
@@ -135,12 +144,45 @@ export async function fetchDocumentChunks(docId) {
   return parseJsonResponse(response, 'Document chunks response error');
 }
 
-export async function searchSemanticChunks(query, topK = 5, documentId = null) {
+export async function searchSemanticChunks(
+  query,
+  topK = 5,
+  documentId = null,
+  strategy = null,
+  options = {}
+) {
   const payload = {
     query,
     top_k: topK,
     document_id: documentId || null,
   };
+  if (strategy) {
+    payload.strategy = strategy;
+  }
+  if (typeof options.rerank === 'boolean') {
+    payload.rerank = options.rerank;
+  }
+  if (typeof options.relevanceFilter === 'boolean') {
+    payload.relevance_filter = options.relevanceFilter;
+  }
+  if (options.relevanceThreshold != null) {
+    payload.relevance_threshold = options.relevanceThreshold;
+  }
+  if (typeof options.queryOptimization === 'boolean') {
+    payload.query_optimization = options.queryOptimization;
+  }
+  if (typeof options.multiQuery === 'boolean') {
+    payload.multi_query = options.multiQuery;
+  }
+  if (typeof options.contextOptimization === 'boolean') {
+    payload.context_optimization = options.contextOptimization;
+  }
+  if (typeof options.mmr === 'boolean') {
+    payload.mmr = options.mmr;
+  }
+  if (options.contextTokenBudget != null) {
+    payload.context_token_budget = options.contextTokenBudget;
+  }
 
   const response = await fetch(`${API_BASE_URL}/documents/search`, {
     method: 'POST',
@@ -149,19 +191,59 @@ export async function searchSemanticChunks(query, topK = 5, documentId = null) {
   });
 
   if (!response.ok) {
-    throw new Error(await parseErrorDetail(response, 'Semantic search failed'));
+    throw new Error(await parseErrorDetail(response, 'Search failed'));
   }
 
-  return parseJsonResponse(response, 'Semantic search response error');
+  return parseJsonResponse(response, 'Search response error');
 }
 
-export async function generateExamNotes(topic, documentId = null, topK = 6, apiKey = null) {
+export async function generateExamNotes(
+  topic,
+  documentId = null,
+  topK = 6,
+  apiKey = null,
+  strategy = null,
+  options = {}
+) {
   const payload = {
     topic,
     document_id: documentId || null,
     top_k: topK,
     api_key: apiKey || null,
   };
+  if (strategy) {
+    payload.strategy = strategy;
+  }
+  if (typeof options.rerank === 'boolean') {
+    payload.rerank = options.rerank;
+  }
+  if (typeof options.relevanceFilter === 'boolean') {
+    payload.relevance_filter = options.relevanceFilter;
+  }
+  if (options.relevanceThreshold != null) {
+    payload.relevance_threshold = options.relevanceThreshold;
+  }
+  if (typeof options.queryOptimization === 'boolean') {
+    payload.query_optimization = options.queryOptimization;
+  }
+  if (typeof options.multiQuery === 'boolean') {
+    payload.multi_query = options.multiQuery;
+  }
+  if (typeof options.contextOptimization === 'boolean') {
+    payload.context_optimization = options.contextOptimization;
+  }
+  if (typeof options.mmr === 'boolean') {
+    payload.mmr = options.mmr;
+  }
+  if (options.contextTokenBudget != null) {
+    payload.context_token_budget = options.contextTokenBudget;
+  }
+  if (options.answerMode) {
+    payload.answer_mode = options.answerMode;
+  }
+  if (typeof options.verifyCitations === 'boolean') {
+    payload.verify_citations = options.verifyCitations;
+  }
 
   const response = await fetch(`${API_BASE_URL}/notes/generate`, {
     method: 'POST',
@@ -176,6 +258,23 @@ export async function generateExamNotes(topic, documentId = null, topK = 6, apiK
   return parseJsonResponse(response, 'Note generation response error');
 }
 
+export function getDocumentPdfUrl(docId, pageNumber = null) {
+  if (!docId) return '';
+  const base = `${API_BASE_URL}/documents/${encodeURIComponent(docId)}/pdf`;
+  return pageNumber ? `${base}#page=${encodeURIComponent(pageNumber)}` : base;
+}
+
+export async function fetchPageHighlight(docId, pageNumber, text) {
+  const params = new URLSearchParams({ text: (text || '').slice(0, 500) });
+  const response = await fetch(
+    `${API_BASE_URL}/documents/${encodeURIComponent(docId)}/pages/${encodeURIComponent(pageNumber)}/highlight?${params.toString()}`
+  );
+  if (!response.ok) {
+    throw new Error(await parseErrorDetail(response, 'Failed to locate source highlight'));
+  }
+  return parseJsonResponse(response, 'Highlight response error');
+}
+
 export async function fetchWebImages(query, limit = 8) {
   const params = new URLSearchParams({
     query,
@@ -188,16 +287,84 @@ export async function fetchWebImages(query, limit = 8) {
   return parseJsonResponse(response, 'Web image search response error');
 }
 
-export async function fetchDocumentImages(docId, pageNumber = null) {
+export async function fetchDocumentImages(docId, pageNumber = null, visualType = null) {
   let url = `${API_BASE_URL}/images/document/${docId}`;
+  const params = new URLSearchParams();
   if (pageNumber !== null && pageNumber !== undefined) {
-    const params = new URLSearchParams({ page_number: String(pageNumber) });
-    url += `?${params.toString()}`;
+    params.set('page_number', String(pageNumber));
   }
+  if (visualType && visualType !== 'all') {
+    params.set('visual_type', visualType);
+  }
+  const qs = params.toString();
+  if (qs) url += `?${qs}`;
   const response = await fetch(url);
   if (!response.ok) {
     throw new Error(await parseErrorDetail(response, 'Failed to fetch document images'));
   }
   const data = await parseJsonResponse(response, 'Document images response error');
   return Array.isArray(data) ? data : [];
+}
+
+export async function searchTextbookFigures(
+  query,
+  documentId = null,
+  visualType = null,
+  method = 'combined',
+  topK = 12
+) {
+  const params = new URLSearchParams({
+    query: query.trim(),
+    method,
+    top_k: String(topK),
+  });
+  if (documentId) params.set('document_id', documentId);
+  if (visualType && visualType !== 'all') params.set('visual_type', visualType);
+  const response = await fetch(`${API_BASE_URL}/images/search?${params.toString()}`);
+  if (!response.ok) {
+    throw new Error(await parseErrorDetail(response, 'Figure search failed'));
+  }
+  return parseJsonResponse(response, 'Figure search response error');
+}
+
+export async function fetchFigureDetails(imageId) {
+  const response = await fetch(`${API_BASE_URL}/images/${encodeURIComponent(imageId)}/details`);
+  if (!response.ok) {
+    throw new Error(await parseErrorDetail(response, 'Failed to fetch figure details'));
+  }
+  return parseJsonResponse(response, 'Figure details response error');
+}
+
+export async function explainFigure(
+  imageId,
+  { question = 'Explain this diagram clearly for exam preparation.', apiKey = null, consentExternalTransfer = false, useCache = true } = {}
+) {
+  const response = await fetch(`${API_BASE_URL}/images/${encodeURIComponent(imageId)}/explain`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      question,
+      api_key: apiKey || null,
+      use_cache: useCache,
+      consent_external_transfer: consentExternalTransfer,
+    }),
+  });
+  if (!response.ok) {
+    throw new Error(await parseErrorDetail(response, 'Diagram explanation failed'));
+  }
+  return parseJsonResponse(response, 'Diagram explanation response error');
+}
+
+export async function reprocessDocumentFigures(docId, enableVectorExtraction = true) {
+  const params = new URLSearchParams({
+    enable_vector_extraction: String(Boolean(enableVectorExtraction)),
+  });
+  const response = await fetch(
+    `${API_BASE_URL}/documents/${encodeURIComponent(docId)}/figures/reprocess?${params.toString()}`,
+    { method: 'POST' }
+  );
+  if (!response.ok) {
+    throw new Error(await parseErrorDetail(response, 'Failed to reprocess figures'));
+  }
+  return parseJsonResponse(response, 'Reprocess figures response error');
 }

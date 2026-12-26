@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   BookOpen,
   Trash2,
@@ -8,9 +8,12 @@ import {
   Clock,
   Info,
   RotateCw,
-  ChevronDown,
   ChevronUp,
+  Search,
+  ExternalLink,
+  Image as ImageIcon,
 } from 'lucide-react';
+import { getDocumentPdfUrl } from '../services/api';
 
 export default function DocumentList({
   documents,
@@ -18,10 +21,23 @@ export default function DocumentList({
   onSelectDoc,
   onDeleteDoc,
   onReprocessDoc,
+  onReprocessFigures,
   reprocessingDocId = null,
+  reprocessingFiguresId = null,
 }) {
   const [expandedDocId, setExpandedDocId] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [libraryFilter, setLibraryFilter] = useState('');
+
+  const filteredDocuments = useMemo(() => {
+    const q = libraryFilter.trim().toLowerCase();
+    if (!q) return documents;
+    return documents.filter((d) =>
+      [d.display_title, d.filename, d.author, d.subject]
+        .filter(Boolean)
+        .some((val) => String(val).toLowerCase().includes(q))
+    );
+  }, [documents, libraryFilter]);
 
   const formatBytes = (bytes) => {
     if (!bytes) return '0 B';
@@ -122,23 +138,47 @@ export default function DocumentList({
     if (onReprocessDoc) onReprocessDoc(docId);
   };
 
+  const handleFigures = (e, docId) => {
+    e.stopPropagation();
+    if (onReprocessFigures) onReprocessFigures(docId);
+  };
+
   return (
     <div className="card">
       <h3 className="card-title">
         <BookOpen size={18} /> Uploaded Textbooks ({documents.length})
       </h3>
 
+      {documents.length > 0 && (
+        <div className="doc-search-wrap">
+          <Search size={14} className="doc-search-icon" aria-hidden="true" />
+          <input
+            type="search"
+            className="doc-search-input"
+            aria-label="Filter textbooks"
+            placeholder="Filter by title, author, subject..."
+            value={libraryFilter}
+            onChange={(e) => setLibraryFilter(e.target.value)}
+          />
+        </div>
+      )}
+
       {documents.length === 0 ? (
         <p style={{ color: 'var(--text-tertiary)', fontSize: '0.875rem', fontStyle: 'italic' }}>
-          No documents uploaded yet. Upload a PDF above to inspect page extraction.
+          No documents uploaded yet. Upload a PDF above to start studying.
+        </p>
+      ) : filteredDocuments.length === 0 ? (
+        <p style={{ color: 'var(--text-tertiary)', fontSize: '0.85rem' }}>
+          No textbooks match &ldquo;{libraryFilter}&rdquo;.
         </p>
       ) : (
         <div className="doc-list">
-          {documents.map((doc) => {
+          {filteredDocuments.map((doc) => {
             const title = doc.display_title || doc.filename;
             const isExpanded = expandedDocId === doc.id;
             const isConfirming = confirmDeleteId === doc.id;
             const isReprocessing = reprocessingDocId === doc.id;
+            const isReprocessingFigs = reprocessingFiguresId === doc.id;
             const coverage =
               typeof doc.text_coverage_pct === 'number'
                 ? `${doc.text_coverage_pct}%`
@@ -157,6 +197,7 @@ export default function DocumentList({
                   onClick={() => onSelectDoc(doc.id)}
                   role="button"
                   tabIndex={0}
+                  aria-pressed={selectedDocId === doc.id}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
@@ -250,7 +291,7 @@ export default function DocumentList({
                         {coverage} ({doc.extracted_pages_count ?? 0}/{doc.page_count ?? 0} pages)
                       </dd>
 
-                      <dt>Images</dt>
+                      <dt>Figures</dt>
                       <dd>{doc.image_count ?? 0}</dd>
 
                       <dt>Chunks</dt>
@@ -287,17 +328,41 @@ export default function DocumentList({
                       <p className="doc-detail-note">{warnings[0]}</p>
                     )}
 
-                    {onReprocessDoc && (
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm doc-retry-btn"
-                        disabled={isReprocessing}
-                        onClick={(e) => handleRetry(e, doc.id)}
+                    <div className="doc-detail-actions">
+                      <a
+                        href={getDocumentPdfUrl(doc.id)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn btn-secondary btn-sm"
+                        title="Open original PDF in a new tab"
                       >
-                        <RotateCw size={13} className={isReprocessing ? 'animate-spin' : ''} />
-                        {doc.status === 'failed' ? 'Retry Processing' : 'Reprocess Textbook'}
-                      </button>
-                    )}
+                        <ExternalLink size={13} /> Open PDF
+                      </a>
+
+                      {onReprocessDoc && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          disabled={isReprocessing}
+                          onClick={(e) => handleRetry(e, doc.id)}
+                        >
+                          <RotateCw size={13} className={isReprocessing ? 'animate-spin' : ''} />
+                          {doc.status === 'failed' ? 'Retry Processing' : 'Reprocess'}
+                        </button>
+                      )}
+
+                      {onReprocessFigures && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          disabled={isReprocessingFigs}
+                          onClick={(e) => handleFigures(e, doc.id)}
+                        >
+                          <ImageIcon size={13} className={isReprocessingFigs ? 'animate-spin' : ''} />
+                          {isReprocessingFigs ? 'Updating...' : 'Reprocess Figures'}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>

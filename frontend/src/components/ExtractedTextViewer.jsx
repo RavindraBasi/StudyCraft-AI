@@ -1,8 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import {
   FileText, Search, Copy, Check, AlertTriangle, Layers, X,
-  Scissors, Sparkles, Database, BookOpen, Key, ChevronDown, ChevronUp, ExternalLink
+  Scissors, Sparkles, Database, BookOpen, Key, ChevronDown, ChevronUp
 } from 'lucide-react';
 import { chunkDocument, fetchDocumentChunks, searchSemanticChunks, generateExamNotes } from '../services/api';
 
@@ -34,10 +34,11 @@ export default function ExtractedTextViewer({ documentDetail }) {
 
   // Chunking state
   const [chunks, setChunks] = useState([]);
+  const [chunksMeta, setChunksMeta] = useState(null);
   const [loadingChunks, setLoadingChunks] = useState(false);
   const [chunkError, setChunkError] = useState(null);
-  const [targetChunkSize, setTargetChunkSize] = useState(500);
-  const [chunkOverlap, setChunkOverlap] = useState(60);
+  const [targetChunkSize] = useState(500);
+  const [chunkOverlap] = useState(60);
 
   // Semantic Search state
   const [searchQuery, setSearchQuery] = useState('Quantum Computing qubits superposition');
@@ -56,6 +57,32 @@ export default function ExtractedTextViewer({ documentDetail }) {
   const [notesError, setNotesError] = useState(null);
   const [showRetrievedSources, setShowRetrievedSources] = useState(false);
 
+  const loadChunks = useCallback(async (docId) => {
+    setLoadingChunks(true);
+    setChunkError(null);
+    try {
+      const data = await fetchDocumentChunks(docId);
+      if (data.chunks && data.chunks.length > 0) {
+        setChunks(data.chunks);
+        setChunksMeta(data);
+      } else {
+        const genData = await chunkDocument(docId, targetChunkSize, chunkOverlap);
+        setChunks(genData.chunks || []);
+        setChunksMeta(genData);
+      }
+    } catch {
+      try {
+        const genData = await chunkDocument(docId, targetChunkSize, chunkOverlap);
+        setChunks(genData.chunks || []);
+        setChunksMeta(genData);
+      } catch (genErr) {
+        setChunkError(genErr.message || 'Failed to load or generate chunks');
+      }
+    } finally {
+      setLoadingChunks(false);
+    }
+  }, [targetChunkSize, chunkOverlap]);
+
   useEffect(() => {
     if (documentDetail?.id) {
       loadChunks(documentDetail.id);
@@ -64,30 +91,7 @@ export default function ExtractedTextViewer({ documentDetail }) {
       setNotesData(null);
       setNotesError(null);
     }
-  }, [documentDetail?.id]);
-
-  const loadChunks = async (docId) => {
-    setLoadingChunks(true);
-    setChunkError(null);
-    try {
-      const data = await fetchDocumentChunks(docId);
-      if (data.chunks && data.chunks.length > 0) {
-        setChunks(data.chunks);
-      } else {
-        const genData = await chunkDocument(docId, targetChunkSize, chunkOverlap);
-        setChunks(genData.chunks || []);
-      }
-    } catch (err) {
-      try {
-        const genData = await chunkDocument(docId, targetChunkSize, chunkOverlap);
-        setChunks(genData.chunks || []);
-      } catch (genErr) {
-        setChunkError(genErr.message || 'Failed to load or generate chunks');
-      }
-    } finally {
-      setLoadingChunks(false);
-    }
-  };
+  }, [documentDetail?.id, loadChunks]);
 
   const handleRechunk = async () => {
     if (!documentDetail?.id) return;
@@ -96,6 +100,7 @@ export default function ExtractedTextViewer({ documentDetail }) {
     try {
       const data = await chunkDocument(documentDetail.id, targetChunkSize, chunkOverlap);
       setChunks(data.chunks || []);
+      setChunksMeta(data);
     } catch (err) {
       setChunkError(err.message || 'Failed to re-chunk document');
     } finally {
@@ -186,7 +191,6 @@ export default function ExtractedTextViewer({ documentDetail }) {
   };
 
   const totalWords = pages.reduce((acc, p) => acc + (p.word_count || 0), 0);
-  const totalChars = pages.reduce((acc, p) => acc + (p.char_count || 0), 0);
 
   const filteredPages = pages.filter((p) => {
     if (searchTerm.trim() === '') return true;
@@ -640,52 +644,41 @@ export default function ExtractedTextViewer({ documentDetail }) {
       {/* 3. SEMANTIC CHUNKS TAB */}
       {activeTab === 'chunks' && (
         <div>
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            background: 'var(--bg-primary)',
-            padding: '0.75rem 1rem',
-            borderRadius: 'var(--radius-md)',
-            marginBottom: '1.25rem',
-            fontSize: '0.85rem',
-            flexWrap: 'wrap',
-            gap: '0.75rem'
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-              <span style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>Chunking Parameters:</span>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                <span>Target Size:</span>
-                <input
-                  type="number"
-                  value={targetChunkSize}
-                  onChange={(e) => setTargetChunkSize(Number(e.target.value))}
-                  style={{ width: '70px', padding: '0.2rem 0.4rem', borderRadius: '4px', border: '1px solid var(--border-color)' }}
-                  min="100"
-                  max="2000"
-                  step="50"
-                />
-                <span style={{ color: 'var(--text-tertiary)' }}>chars</span>
-              </label>
-
-              <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                <span>Overlap:</span>
-                <input
-                  type="number"
-                  value={chunkOverlap}
-                  onChange={(e) => setChunkOverlap(Number(e.target.value))}
-                  style={{ width: '60px', padding: '0.2rem 0.4rem', borderRadius: '4px', border: '1px solid var(--border-color)' }}
-                  min="0"
-                  max="500"
-                  step="10"
-                />
-                <span style={{ color: 'var(--text-tertiary)' }}>chars</span>
-              </label>
+          <div className="p2b-toolbar">
+            <div className="p2b-stats-strip">
+              <span>Chunks: <strong>{chunks.length}</strong></span>
+              {chunksMeta?.avg_chunk_tokens != null && (
+                <>
+                  <span>•</span>
+                  <span>Avg: <strong>{chunksMeta.avg_chunk_tokens}</strong> tok</span>
+                  <span>•</span>
+                  <span>Min: <strong>{chunksMeta.min_chunk_tokens ?? '—'}</strong> tok</span>
+                  <span>•</span>
+                  <span>Max: <strong>{chunksMeta.max_chunk_tokens ?? '—'}</strong> tok</span>
+                </>
+              )}
+              {chunksMeta?.chunking_strategy && (
+                <>
+                  <span>•</span>
+                  <span>Strategy: <code>{chunksMeta.chunking_strategy}</code></span>
+                </>
+              )}
+              {chunksMeta?.chunking_version && (
+                <>
+                  <span>•</span>
+                  <span>Version: <code>{chunksMeta.chunking_version}</code></span>
+                </>
+              )}
+              {chunksMeta?.vector_count != null && (
+                <>
+                  <span>•</span>
+                  <span>Vectors: <strong>{chunksMeta.vector_count}</strong></span>
+                </>
+              )}
             </div>
 
             <button
-              className="btn btn-secondary"
-              style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem' }}
+              className="btn btn-secondary btn-sm"
               onClick={handleRechunk}
               disabled={loadingChunks}
             >
@@ -693,9 +686,26 @@ export default function ExtractedTextViewer({ documentDetail }) {
             </button>
           </div>
 
+          {!chunksMeta?.chunking_strategy && chunks.length > 0 && (
+            <div className="p2b-notice">
+              This textbook uses legacy chunks without token-aware or structure metadata.
+              Click <strong>Re-chunk &amp; Index Vector DB</strong> to upgrade its chunks safely.
+            </div>
+          )}
+
+          {chunkError && (
+            <div className="error-banner" style={{ marginBottom: '1rem' }}>
+              <AlertTriangle size={18} />
+              <div>
+                <strong>Chunking Error</strong>
+                <p>{chunkError}</p>
+              </div>
+            </div>
+          )}
+
           {loadingChunks ? (
             <div className="empty-state" style={{ padding: '3rem' }}>
-              <p>Splitting document text into sentence-aware semantic chunks and generating vector embeddings...</p>
+              <p>Segmenting document text into structure-aware, token-aware chunks and indexing vectors...</p>
             </div>
           ) : filteredChunks.length === 0 ? (
             <div className="empty-state" style={{ padding: '2rem' }}>
@@ -706,20 +716,45 @@ export default function ExtractedTextViewer({ documentDetail }) {
               {filteredChunks.map((chunk) => {
                 const chunkId = chunk.chunk_id || chunk.id;
                 const chunkText = chunk.text || chunk.text_content || '';
+                const pStart = chunk.page_start ?? chunk.page_number;
+                const pEnd = chunk.page_end ?? chunk.page_number;
+                const pageLabel = pStart !== pEnd ? `Pages ${pStart}–${pEnd}` : `Page ${pStart}`;
+                const printedLabels = Array.isArray(chunk.printed_page_labels)
+                  ? chunk.printed_page_labels
+                  : [];
+
                 return (
                   <div key={chunkId} className="page-card" style={{ borderLeft: '3px solid var(--accent-primary)' }}>
                     <div className="page-header">
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                        <span className="badge badge-extracted" style={{ fontFamily: 'var(--font-mono)', fontSize: '0.75rem' }}>
-                          {chunkId}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                        <span className="badge badge-extracted" style={{ fontFamily: 'var(--font-mono)', fontSize: '0.72rem' }}>
+                          #{chunk.chunk_index}
                         </span>
-                        <span className="page-num-tag">Page {chunk.page_number}</span>
-                        <span style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>Index #{chunk.chunk_index}</span>
+                        <span className="page-num-tag">
+                          {pageLabel}
+                          {printedLabels.length > 0 ? ` (printed ${printedLabels.join(', ')})` : ''}
+                        </span>
+                        {chunk.content_type && (
+                          <span className="p2b-context-tag secondary">{chunk.content_type}</span>
+                        )}
+                        {chunk.chapter_title && (
+                          <span className="p2b-context-tag" title={chunk.chapter_title}>
+                            {chunk.chapter_title}
+                          </span>
+                        )}
+                        {chunk.section_title && (
+                          <span className="p2b-context-tag secondary" title={chunk.section_title}>
+                            {chunk.section_title}
+                          </span>
+                        )}
                       </div>
 
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
                         <span className="page-stats">
-                          {chunk.word_count} words | {chunk.char_count} chars
+                          {chunk.token_count != null ? `${chunk.token_count} tok | ` : ''}
+                          {chunk.char_count} chars
+                          {chunk.chunking_strategy ? ` | ${chunk.chunking_strategy}` : ''}
+                          {chunk.chunking_version ? ` (${chunk.chunking_version})` : ''}
                         </span>
 
                         <button

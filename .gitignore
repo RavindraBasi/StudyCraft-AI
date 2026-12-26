@@ -42,3 +42,6 @@ frontend/.env.*
 .idea/
 .DS_Store
 Thumbs.db
+
+# Downloaded evaluation corpora (never commit third-party PDFs)
+backend/evaluation/real_corpus/

@@ -40,7 +40,7 @@ export default function PdfUploader({ onUploadSuccess, onOpenExisting }) {
   };
 
   const handleUpload = async () => {
-    if (!selectedFile) return;
+    if (!selectedFile || isUploading) return;
 
     resetMessages();
     setIsUploading(true);
@@ -180,8 +180,14 @@ export default function PdfUploader({ onUploadSuccess, onOpenExisting }) {
         {isUploading ? (
           <>
             <Loader2 className="upload-icon animate-spin" size={36} />
-            <p className="upload-text">Uploading &amp; processing PDF...</p>
-            <p className="upload-hint">Validating, checking duplicates, extracting text &amp; indexing</p>
+            <p className="upload-text">Processing PDF Textbook...</p>
+            <p className="upload-hint">Indeterminate progress — exact step duration depends on PDF size</p>
+            <div className="upload-stage-stepper" role="status" aria-live="polite">
+              <span className="upload-stage-pill active">Validating</span>
+              <span className="upload-stage-pill active">Extracting</span>
+              <span className="upload-stage-pill active">Chunking</span>
+              <span className="upload-stage-pill active">Indexing</span>
+            </div>
           </>
         ) : selectedFile ? (
           <div className="selected-file-box" onClick={(e) => e.stopPropagation()}>
