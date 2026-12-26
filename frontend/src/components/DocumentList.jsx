@@ -1,7 +1,28 @@
-import React from 'react';
-import { BookOpen, Trash2, FileText, CheckCircle2, AlertTriangle, AlertCircle, Clock } from 'lucide-react';
+import React, { useState } from 'react';
+import {
+  BookOpen,
+  Trash2,
+  CheckCircle2,
+  AlertTriangle,
+  AlertCircle,
+  Clock,
+  Info,
+  RotateCw,
+  ChevronDown,
+  ChevronUp,
+} from 'lucide-react';
 
-export default function DocumentList({ documents, selectedDocId, onSelectDoc, onDeleteDoc }) {
+export default function DocumentList({
+  documents,
+  selectedDocId,
+  onSelectDoc,
+  onDeleteDoc,
+  onReprocessDoc,
+  reprocessingDocId = null,
+}) {
+  const [expandedDocId, setExpandedDocId] = useState(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+
   const formatBytes = (bytes) => {
     if (!bytes) return '0 B';
     const k = 1024;
@@ -10,8 +31,33 @@ export default function DocumentList({ documents, selectedDocId, onSelectDoc, on
     return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
   };
 
+  const formatDate = (iso) => {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '—';
+    return d.toLocaleDateString(undefined, {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    });
+  };
+
   const renderStatusBadge = (doc) => {
+    if (reprocessingDocId === doc.id) {
+      return (
+        <span className="badge badge-processing">
+          <RotateCw size={11} className="animate-spin" /> Reprocessing
+        </span>
+      );
+    }
+
     switch (doc.status) {
+      case 'ready':
+        return (
+          <span className="badge badge-extracted">
+            <CheckCircle2 size={12} /> Ready
+          </span>
+        );
       case 'extracted':
         return (
           <span className="badge badge-extracted">
@@ -30,6 +76,16 @@ export default function DocumentList({ documents, selectedDocId, onSelectDoc, on
             <AlertCircle size={12} /> Failed
           </span>
         );
+      case 'uploading':
+      case 'validating':
+      case 'extracting':
+      case 'chunking':
+      case 'indexing':
+        return (
+          <span className="badge badge-processing">
+            <Clock size={12} /> {doc.status.charAt(0).toUpperCase() + doc.status.slice(1)}
+          </span>
+        );
       default:
         return (
           <span className="badge badge-processing">
@@ -37,6 +93,33 @@ export default function DocumentList({ documents, selectedDocId, onSelectDoc, on
           </span>
         );
     }
+  };
+
+  const toggleDetails = (e, docId) => {
+    e.stopPropagation();
+    setExpandedDocId((prev) => (prev === docId ? null : docId));
+  };
+
+  const handleRequestDelete = (e, docId) => {
+    e.stopPropagation();
+    setConfirmDeleteId(docId);
+  };
+
+  const handleConfirmDelete = (e, docId) => {
+    e.stopPropagation();
+    setConfirmDeleteId(null);
+    if (expandedDocId === docId) setExpandedDocId(null);
+    onDeleteDoc(docId);
+  };
+
+  const handleCancelDelete = (e) => {
+    e.stopPropagation();
+    setConfirmDeleteId(null);
+  };
+
+  const handleRetry = (e, docId) => {
+    e.stopPropagation();
+    if (onReprocessDoc) onReprocessDoc(docId);
   };
 
   return (
@@ -51,35 +134,156 @@ export default function DocumentList({ documents, selectedDocId, onSelectDoc, on
         </p>
       ) : (
         <div className="doc-list">
-          {documents.map((doc) => (
-            <div
-              key={doc.id}
-              className={`doc-item ${selectedDocId === doc.id ? 'selected' : ''}`}
-              onClick={() => onSelectDoc(doc.id)}
-            >
-              <div className="doc-info">
-                <span className="doc-name" title={doc.filename}>
-                  {doc.filename}
-                </span>
-                <div className="doc-sub">
-                  <span>{formatBytes(doc.file_size)}</span>
-                  <span>•</span>
-                  {renderStatusBadge(doc)}
-                </div>
-              </div>
+          {documents.map((doc) => {
+            const title = doc.display_title || doc.filename;
+            const isExpanded = expandedDocId === doc.id;
+            const isConfirming = confirmDeleteId === doc.id;
+            const isReprocessing = reprocessingDocId === doc.id;
+            const coverage =
+              typeof doc.text_coverage_pct === 'number'
+                ? `${doc.text_coverage_pct}%`
+                : '—';
+            const warnings = Array.isArray(doc.extraction_warnings)
+              ? doc.extraction_warnings
+              : [];
 
-              <button
-                className="btn btn-danger"
-                title="Delete document"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onDeleteDoc(doc.id);
-                }}
+            return (
+              <div
+                key={doc.id}
+                className={`doc-item-wrap ${selectedDocId === doc.id ? 'selected' : ''}`}
               >
-                <Trash2 size={16} />
-              </button>
-            </div>
-          ))}
+                <div
+                  className={`doc-item ${selectedDocId === doc.id ? 'selected' : ''}`}
+                  onClick={() => onSelectDoc(doc.id)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onSelectDoc(doc.id);
+                    }
+                  }}
+                >
+                  <div className="doc-info">
+                    <span className="doc-name" title={title}>
+                      {title}
+                    </span>
+                    <div className="doc-sub">
+                      <span>{formatBytes(doc.file_size)}</span>
+                      <span>•</span>
+                      <span>{doc.page_count ?? 0} pages</span>
+                      <span>•</span>
+                      {renderStatusBadge(doc)}
+                    </div>
+                  </div>
+
+                  <div className="doc-actions" onClick={(e) => e.stopPropagation()}>
+                    <button
+                      type="button"
+                      className="btn-icon doc-meta-toggle"
+                      title={isExpanded ? 'Hide textbook details' : 'Show textbook details'}
+                      aria-expanded={isExpanded}
+                      aria-label={`Toggle details for ${title}`}
+                      onClick={(e) => toggleDetails(e, doc.id)}
+                    >
+                      {isExpanded ? <ChevronUp size={15} /> : <Info size={15} />}
+                    </button>
+
+                    {!isConfirming ? (
+                      <button
+                        type="button"
+                        className="btn btn-danger"
+                        title="Delete document"
+                        aria-label={`Delete ${title}`}
+                        onClick={(e) => handleRequestDelete(e, doc.id)}
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    ) : (
+                      <div className="doc-delete-confirm">
+                        <button
+                          type="button"
+                          className="btn btn-danger btn-sm"
+                          onClick={(e) => handleConfirmDelete(e, doc.id)}
+                          aria-label={`Confirm delete ${title}`}
+                        >
+                          Delete
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={handleCancelDelete}
+                          aria-label="Cancel delete"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {isExpanded && (
+                  <div className="doc-details-panel">
+                    <dl className="doc-meta-grid">
+                      <dt>Filename</dt>
+                      <dd title={doc.filename}>{doc.filename}</dd>
+
+                      {doc.author && (
+                        <>
+                          <dt>Author</dt>
+                          <dd>{doc.author}</dd>
+                        </>
+                      )}
+
+                      {doc.subject && (
+                        <>
+                          <dt>Subject</dt>
+                          <dd>{doc.subject}</dd>
+                        </>
+                      )}
+
+                      <dt>Uploaded</dt>
+                      <dd>{formatDate(doc.created_at)}</dd>
+
+                      <dt>Text coverage</dt>
+                      <dd>
+                        {coverage} ({doc.extracted_pages_count ?? 0}/{doc.page_count ?? 0} pages)
+                      </dd>
+
+                      <dt>Images</dt>
+                      <dd>{doc.image_count ?? 0}</dd>
+
+                      <dt>Chunks</dt>
+                      <dd>{doc.chunk_count ?? 0}</dd>
+
+                      <dt>Indexing</dt>
+                      <dd className="doc-indexing-val">{doc.indexing_status || 'pending'}</dd>
+                    </dl>
+
+                    {doc.error_message && (
+                      <p className="doc-detail-error">{doc.error_message}</p>
+                    )}
+
+                    {!doc.error_message && warnings.length > 0 && (
+                      <p className="doc-detail-note">{warnings[0]}</p>
+                    )}
+
+                    {onReprocessDoc && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm doc-retry-btn"
+                        disabled={isReprocessing}
+                        onClick={(e) => handleRetry(e, doc.id)}
+                      >
+                        <RotateCw size={13} className={isReprocessing ? 'animate-spin' : ''} />
+                        {doc.status === 'failed' ? 'Retry Processing' : 'Reprocess Textbook'}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

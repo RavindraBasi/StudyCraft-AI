@@ -1,29 +1,35 @@
 import React, { useState, useRef } from 'react';
-import { Upload, FileText, AlertCircle, CheckCircle2, Loader2, X } from 'lucide-react';
+import { Upload, FileText, AlertCircle, CheckCircle2, Loader2, X, Info, ExternalLink } from 'lucide-react';
 import { BACKEND_ORIGIN, uploadPdf } from '../services/api';
 
-export default function PdfUploader({ onUploadSuccess }) {
+export default function PdfUploader({ onUploadSuccess, onOpenExisting }) {
   const [selectedFile, setSelectedFile] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [error, setError] = useState(null);
   const [successMsg, setSuccessMsg] = useState(null);
+  const [duplicateInfo, setDuplicateInfo] = useState(null);
+  const [warningMsg, setWarningMsg] = useState(null);
   const fileInputRef = useRef(null);
 
-  const handleFileSelect = (file) => {
+  const resetMessages = () => {
     setError(null);
     setSuccessMsg(null);
+    setDuplicateInfo(null);
+    setWarningMsg(null);
+  };
+
+  const handleFileSelect = (file) => {
+    resetMessages();
 
     if (!file) return;
 
-    // Validate extension
     if (!file.name.toLowerCase().endsWith('.pdf')) {
       setError(`"${file.name}" is not a valid PDF file. Only .pdf files are accepted.`);
       setSelectedFile(null);
       return;
     }
 
-    // Validate non-empty file size
     if (file.size === 0) {
       setError(`"${file.name}" is empty (0 bytes). Please select a valid PDF document.`);
       setSelectedFile(null);
@@ -36,33 +42,72 @@ export default function PdfUploader({ onUploadSuccess }) {
   const handleUpload = async () => {
     if (!selectedFile) return;
 
-    setError(null);
-    setSuccessMsg(null);
+    resetMessages();
     setIsUploading(true);
 
     try {
       const docData = await uploadPdf(selectedFile);
       setIsUploading(false);
+
+      const title = docData.display_title || docData.filename || selectedFile.name;
+
+      if (docData.is_duplicate) {
+        setDuplicateInfo({
+          docId: docData.existing_document_id || docData.id,
+          title,
+          message:
+            docData.duplicate_message ||
+            'This textbook is already in your library. You can open the existing document.',
+        });
+        setSelectedFile(null);
+        if (fileInputRef.current) fileInputRef.current.value = '';
+        return;
+      }
+
       if (docData.status === 'empty') {
-        setError(`"${docData.filename || selectedFile.name}" was uploaded, but contains no selectable text (e.g. scanned image or blank pages). Please upload a digital text-based PDF textbook.`);
+        setWarningMsg(
+          `"${title}" was added, but contains no selectable text. This document may contain scanned or image-only pages.`
+        );
+        setSelectedFile(null);
+        if (fileInputRef.current) fileInputRef.current.value = '';
+        if (onUploadSuccess) onUploadSuccess(docData);
       } else if (docData.status === 'failed') {
-        setError(`Processing failed: ${docData.error_message || 'Could not parse PDF content.'}`);
+        setError(
+          `Processing failed for "${title}": ${docData.error_message || 'Could not finish processing PDF content.'} You can retry from the library.`
+        );
+        setSelectedFile(null);
+        if (fileInputRef.current) fileInputRef.current.value = '';
+        if (onUploadSuccess) onUploadSuccess(docData);
       } else {
-        setSuccessMsg(`Textbook "${docData.filename || selectedFile.name}" uploaded & indexed! ${docData.page_count ?? 0} pages ready for search.`);
+        const coverage =
+          typeof docData.text_coverage_pct === 'number'
+            ? ` Text coverage: ${docData.text_coverage_pct}%.`
+            : '';
+        setSuccessMsg(
+          `"${title}" uploaded & indexed! ${docData.page_count ?? 0} pages ready for search.${coverage}`
+        );
+        if (docData.empty_pages_count > 0) {
+          setWarningMsg(
+            `${docData.empty_pages_count} of ${docData.page_count} page(s) contain no extractable text; this document may contain scanned pages.`
+          );
+        }
         setSelectedFile(null);
         if (fileInputRef.current) fileInputRef.current.value = '';
         if (onUploadSuccess) onUploadSuccess(docData);
       }
     } catch (err) {
       setIsUploading(false);
-      const isNetworkErr = err.message && (err.message.includes('Failed to fetch') || err.message.includes('NetworkError'));
+      const isNetworkErr =
+        err.message &&
+        (err.message.includes('Failed to fetch') || err.message.includes('NetworkError'));
       if (isNetworkErr) {
-        setError(`Cannot connect to backend server at ${BACKEND_ORIGIN}. Please ensure the backend is running.`);
+        setError(
+          `Cannot connect to backend server at ${BACKEND_ORIGIN}. Please ensure the backend is running.`
+        );
       } else {
         setError(err.message || 'Failed to upload PDF file.');
       }
     }
-
   };
 
   const handleDragOver = (e) => {
@@ -91,8 +136,15 @@ export default function PdfUploader({ onUploadSuccess }) {
 
   const clearSelectedFile = () => {
     setSelectedFile(null);
-    setError(null);
+    resetMessages();
     if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const handleOpenExistingClick = () => {
+    if (duplicateInfo && onOpenExisting) {
+      onOpenExisting(duplicateInfo.docId);
+      setDuplicateInfo(null);
+    }
   };
 
   return (
@@ -107,6 +159,15 @@ export default function PdfUploader({ onUploadSuccess }) {
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         onClick={() => !selectedFile && !isUploading && fileInputRef.current?.click()}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if ((e.key === 'Enter' || e.key === ' ') && !selectedFile && !isUploading) {
+            e.preventDefault();
+            fileInputRef.current?.click();
+          }
+        }}
+        aria-label="Upload PDF Textbook"
       >
         <input
           type="file"
@@ -119,21 +180,26 @@ export default function PdfUploader({ onUploadSuccess }) {
         {isUploading ? (
           <>
             <Loader2 className="upload-icon animate-spin" size={36} />
-            <p className="upload-text">Uploading PDF...</p>
-            <p className="upload-hint">Saving file and reading page numbers</p>
+            <p className="upload-text">Uploading &amp; processing PDF...</p>
+            <p className="upload-hint">Validating, checking duplicates, extracting text &amp; indexing</p>
           </>
         ) : selectedFile ? (
           <div className="selected-file-box" onClick={(e) => e.stopPropagation()}>
             <FileText className="upload-icon" size={36} />
             <div className="file-meta">
-              <span className="selected-filename">{selectedFile.name}</span>
-              <span className="selected-filesize">{(selectedFile.size / (1024 * 1024)).toFixed(2)} MB</span>
+              <span className="selected-filename" title={selectedFile.name}>
+                {selectedFile.name}
+              </span>
+              <span className="selected-filesize">
+                {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB
+              </span>
             </div>
             <button
               type="button"
               className="btn btn-secondary btn-sm"
               onClick={clearSelectedFile}
               title="Remove selected file"
+              aria-label="Remove selected file"
             >
               <X size={16} />
             </button>
@@ -141,7 +207,7 @@ export default function PdfUploader({ onUploadSuccess }) {
         ) : (
           <>
             <FileText className="upload-icon" size={36} />
-            <p className="upload-text">Click or Drag & Drop PDF here</p>
+            <p className="upload-text">Click or Drag &amp; Drop PDF here</p>
             <p className="upload-hint">Supports PDF documents up to 50MB</p>
           </>
         )}
@@ -157,8 +223,26 @@ export default function PdfUploader({ onUploadSuccess }) {
         </button>
       )}
 
+      {duplicateInfo && (
+        <div className="duplicate-banner" role="status">
+          <Info size={20} style={{ flexShrink: 0 }} />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <strong>Duplicate Textbook Detected</strong>
+            <p>{duplicateInfo.message}</p>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              style={{ marginTop: '0.5rem' }}
+              onClick={handleOpenExistingClick}
+            >
+              <ExternalLink size={13} /> Open &ldquo;{duplicateInfo.title}&rdquo;
+            </button>
+          </div>
+        </div>
+      )}
+
       {successMsg && (
-        <div className="success-banner">
+        <div className="success-banner" role="status">
           <CheckCircle2 size={20} style={{ flexShrink: 0 }} />
           <div>
             <strong>Upload Success</strong>
@@ -167,8 +251,18 @@ export default function PdfUploader({ onUploadSuccess }) {
         </div>
       )}
 
+      {warningMsg && (
+        <div className="warning-banner" role="status">
+          <AlertCircle size={20} style={{ flexShrink: 0 }} />
+          <div>
+            <strong>Extraction Notice</strong>
+            <p>{warningMsg}</p>
+          </div>
+        </div>
+      )}
+
       {error && (
-        <div className="error-banner">
+        <div className="error-banner" role="alert">
           <AlertCircle size={20} style={{ flexShrink: 0 }} />
           <div>
             <strong>Upload Error</strong>

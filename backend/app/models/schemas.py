@@ -1,6 +1,7 @@
 from datetime import datetime
 from typing import List, Optional
-from pydantic import BaseModel, Field, computed_field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
+
 
 class PageSchema(BaseModel):
     id: Optional[int] = None
@@ -20,14 +21,14 @@ class PageSchema(BaseModel):
     def text(self) -> str:
         return self.text_content
 
-    class Config:
-        from_attributes = True
-        populate_by_name = True
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+
 
 class PagePreviewSchema(BaseModel):
     page: int
     text_snippet: str
     is_empty: bool = False
+
 
 class ChunkSchema(BaseModel):
     id: str
@@ -48,9 +49,7 @@ class ChunkSchema(BaseModel):
     def text(self) -> str:
         return self.text_content
 
-    class Config:
-        from_attributes = True
-        populate_by_name = True
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
 
 class ChunkingResponseSchema(BaseModel):
@@ -58,6 +57,7 @@ class ChunkingResponseSchema(BaseModel):
     document_name: str
     total_chunks: int
     chunks: List[ChunkSchema]
+
 
 class DocumentImageSchema(BaseModel):
     id: str
@@ -73,8 +73,8 @@ class DocumentImageSchema(BaseModel):
     size_bytes: int = 0
     caption: Optional[str] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
+
 
 class WebImageSchema(BaseModel):
     id: str
@@ -87,10 +87,12 @@ class WebImageSchema(BaseModel):
     width: int = 0
     height: int = 0
 
+
 class WebImageSearchResponseSchema(BaseModel):
     query: str
     total_results: int
     results: List[WebImageSchema]
+
 
 class DocumentSchema(BaseModel):
     id: str
@@ -98,25 +100,77 @@ class DocumentSchema(BaseModel):
     file_size: int
     page_count: int
     status: str
+    processing_stage: Optional[str] = None
+    indexing_status: str = "pending"
     error_message: Optional[str] = None
     created_at: datetime
+    last_processed_at: Optional[datetime] = None
 
-    class Config:
-        from_attributes = True
+    # Phase 2A: Deduplication & metadata
+    content_hash: Optional[str] = None
+    display_title: Optional[str] = None
+    pdf_title: Optional[str] = None
+    author: Optional[str] = None
+    subject: Optional[str] = None
+    keywords: Optional[str] = None
+
+    # Phase 2A: Extraction quality summary
+    total_chars: int = 0
+    extracted_pages_count: int = 0
+    empty_pages_count: int = 0
+    image_count: int = 0
+    chunk_count: int = 0
+    text_coverage_pct: float = 0.0
+
+    @computed_field
+    @property
+    def avg_chars_per_page(self) -> float:
+        if self.page_count and self.page_count > 0:
+            return round((self.total_chars or 0) / self.page_count, 1)
+        return 0.0
+
+    @computed_field
+    @property
+    def extraction_warnings(self) -> List[str]:
+        from app.services.metadata_service import build_extraction_warnings
+        return build_extraction_warnings(
+            total_pages=self.page_count or 0,
+            extracted_pages_count=self.extracted_pages_count or 0,
+            empty_pages_count=self.empty_pages_count or 0,
+            status=self.status or "",
+            indexing_status=self.indexing_status or "",
+        )
+
+    model_config = ConfigDict(from_attributes=True)
+
 
 class DocumentDetailSchema(DocumentSchema):
     pages: List[PageSchema] = []
     images: List[DocumentImageSchema] = []
 
+
+class DocumentUploadResponseSchema(DocumentDetailSchema):
+    is_duplicate: bool = False
+    duplicate_message: Optional[str] = None
+    existing_document_id: Optional[str] = None
+
+
 class ExtractionResultSchema(BaseModel):
     document_id: str
     filename: str
+    display_title: Optional[str] = None
     total_pages: int
     extracted_pages_count: int
     empty_pages_count: int
+    total_chars: int = 0
+    avg_chars_per_page: float = 0.0
+    text_coverage_pct: float = 0.0
     total_images_count: int = 0
+    chunk_count: int = 0
     status: str
+    indexing_status: str = "pending"
     error_message: Optional[str] = None
+    extraction_warnings: List[str] = []
     pages: List[PageSchema]
     preview: List[PagePreviewSchema]
     images: List[DocumentImageSchema] = []

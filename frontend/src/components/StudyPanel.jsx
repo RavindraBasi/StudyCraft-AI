@@ -117,7 +117,7 @@ export default function StudyPanel({
                 <option value="">All Uploaded Textbooks ({documents.length})</option>
                 {documents.map((d) => (
                   <option key={d.id} value={d.id}>
-                    {d.filename} ({d.page_count} pages)
+                    {d.display_title || d.filename} ({d.page_count} pages)
                   </option>
                 ))}
               </select>

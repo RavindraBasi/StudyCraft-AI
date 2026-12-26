@@ -3,12 +3,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.api.router import api_router
-from app.core.config import CORS_ORIGINS, STORAGE_DIR
+from app.core.config import CORS_ORIGINS, STORAGE_DIR, UPLOAD_DIR
 from app.core.database import Base, engine
+from app.core.migrations import run_phase2a_migrations
 
-# Ensure storage directory exists and initialize database tables
+# Ensure storage directory exists, initialize database tables, and run safe additive migrations
 STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 Base.metadata.create_all(bind=engine)
+run_phase2a_migrations(engine, UPLOAD_DIR)
 
 app = FastAPI(
     title="AI Study Assistant API",

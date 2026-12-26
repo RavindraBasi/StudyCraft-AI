@@ -1791,3 +1791,147 @@ body {
   color: var(--text-secondary);
 }
 
+
+/* --------------------------------------------------------------------------
+   PHASE 2A: DOCUMENT DETAILS, DUPLICATE BANNER & INLINE DELETE CONFIRMATION
+   -------------------------------------------------------------------------- */
+
+.duplicate-banner,
+.warning-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin-top: 1rem;
+  padding: 0.85rem 1rem;
+  border-radius: 12px;
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.duplicate-banner {
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: var(--text-primary);
+}
+
+.warning-banner {
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: var(--text-primary);
+}
+
+.duplicate-banner p,
+.warning-banner p {
+  margin: 0.2rem 0 0;
+  color: var(--text-secondary);
+}
+
+.doc-item-wrap {
+  border-radius: 14px;
+  overflow: hidden;
+  border: var(--glass-border-subtle);
+  background: var(--glass-bg-subtle);
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.doc-item-wrap.selected {
+  border-color: var(--accent-blue);
+}
+
+.doc-item-wrap > .doc-item {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+
+.doc-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+}
+
+.doc-meta-toggle {
+  padding: 0.35rem;
+  color: var(--text-secondary);
+}
+
+.doc-delete-confirm {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.doc-details-panel {
+  padding: 0.75rem 0.9rem 0.9rem;
+  border-top: var(--glass-border-subtle);
+  background: var(--glass-bg-subtle);
+  font-size: 0.78rem;
+}
+
+.doc-meta-grid {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.3rem 0.75rem;
+  margin: 0;
+}
+
+.doc-meta-grid dt {
+  color: var(--text-tertiary);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.doc-meta-grid dd {
+  margin: 0;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  word-break: break-word;
+}
+
+.doc-indexing-val {
+  text-transform: capitalize;
+}
+
+.doc-detail-error {
+  margin: 0.6rem 0 0;
+  color: #f87171;
+  line-height: 1.4;
+}
+
+.doc-detail-note {
+  margin: 0.6rem 0 0;
+  color: var(--text-tertiary);
+  line-height: 1.4;
+}
+
+.doc-retry-btn {
+  margin-top: 0.65rem;
+  width: 100%;
+  justify-content: center;
+}
+
+.doc-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: block;
+}
+
+.doc-info {
+  min-width: 0;
+  flex: 1;
+}
+
+@media (max-width: 640px) {
+  .doc-item {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .doc-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}

@@ -255,6 +255,42 @@ def generate_exam_notes(
         document_id=document_id
     )
 
+    # Filter out any documents that are not in an eligible indexed state
+    if retrieved_chunks:
+        try:
+            from app.core.database import SessionLocal
+            from app.models.db_models import Document
+
+            doc_ids = {c.get("document_id") for c in retrieved_chunks if c.get("document_id")}
+            if doc_ids:
+                db = SessionLocal()
+                try:
+                    eligible_ids = {
+                        row[0]
+                        for row in db.query(Document.id)
+                        .filter(
+                            Document.id.in_(doc_ids),
+                            Document.status.in_(("ready", "extracted")),
+                            Document.indexing_status != "failed",
+                        )
+                        .all()
+                    }
+                    # Keep chunks whose doc is verified eligible (or synthetic mocked ids not in DB)
+                    known_ids = {
+                        row[0]
+                        for row in db.query(Document.id).filter(Document.id.in_(doc_ids)).all()
+                    }
+                    retrieved_chunks = [
+                        c for c in retrieved_chunks
+                        if not c.get("document_id")
+                        or c["document_id"] not in known_ids
+                        or c["document_id"] in eligible_ids
+                    ]
+                finally:
+                    db.close()
+        except Exception:
+            logger.debug("Eligibility filter skipped during notes retrieval")
+
     # Self-healing: if no chunks returned and document_id is specified, ensure DB chunks are indexed into ChromaDB
     if not retrieved_chunks and document_id:
         from app.core.database import SessionLocal

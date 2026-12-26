@@ -1,22 +1,69 @@
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import Column, String, Integer, DateTime, ForeignKey, Text, Boolean
+from sqlalchemy import Column, String, Integer, Float, DateTime, ForeignKey, Text, Boolean, Index, text
 from sqlalchemy.orm import relationship
 from app.core.database import Base
+
+ACTIVE_DOCUMENT_STATUSES = (
+    "uploading",
+    "validating",
+    "extracting",
+    "chunking",
+    "indexing",
+    "ready",
+    "extracted",
+    "empty",
+    "processing",
+)
+
 
 def generate_uuid():
     return str(uuid.uuid4())
 
+
 class Document(Base):
     __tablename__ = "documents"
+    __table_args__ = (
+        Index(
+            "uq_documents_active_content_hash",
+            "content_hash",
+            unique=True,
+            sqlite_where=text(
+                "content_hash IS NOT NULL AND status IN ("
+                + ", ".join(f"'{s}'" for s in ACTIVE_DOCUMENT_STATUSES)
+                + ")"
+            ),
+        ),
+    )
 
     id = Column(String, primary_key=True, default=generate_uuid)
     filename = Column(String, nullable=False)
     file_size = Column(Integer, nullable=False)
     page_count = Column(Integer, default=0)
-    status = Column(String, default="processing")  # processing, extracted, failed, empty
+    # Lifecycle status: uploading, validating, extracting, chunking, indexing, ready, empty, failed
+    # (Legacy 'processing' / 'extracted' values remain readable for backward compatibility.)
+    status = Column(String, default="uploading")
+    processing_stage = Column(String, nullable=True)
+    indexing_status = Column(String, default="pending")  # pending, indexing, indexed, failed, not_applicable
     error_message = Column(Text, nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    last_processed_at = Column(DateTime, nullable=True)
+
+    # Phase 2A: Content-based deduplication & extracted textbook metadata
+    content_hash = Column(String(64), nullable=True, index=True)
+    display_title = Column(String, nullable=True)
+    pdf_title = Column(String, nullable=True)
+    author = Column(String, nullable=True)
+    subject = Column(String, nullable=True)
+    keywords = Column(String, nullable=True)
+
+    # Phase 2A: Persisted extraction quality summary (avoids N+1 queries on library listing)
+    total_chars = Column(Integer, default=0)
+    extracted_pages_count = Column(Integer, default=0)
+    empty_pages_count = Column(Integer, default=0)
+    image_count = Column(Integer, default=0)
+    chunk_count = Column(Integer, default=0)
+    text_coverage_pct = Column(Float, default=0.0)
 
     pages = relationship("DocumentPage", back_populates="document", cascade="all, delete-orphan")
     chunks = relationship("DocumentChunk", back_populates="document", cascade="all, delete-orphan")

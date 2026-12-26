@@ -205,7 +205,9 @@ def test_02_cors_configuration_no_wildcard_with_credentials(client):
     assert r_blocked.headers.get("access-control-allow-origin") is None
 
 
-def test_03_invalid_and_oversized_upload_rejections_leave_no_orphan_records(client):
+def test_03_invalid_and_oversized_upload_rejections_leave_no_orphan_records(client, monkeypatch):
+    from app.api import documents as documents_api
+    monkeypatch.setattr(documents_api, "MAX_FILE_SIZE_MB", 1)
     initial_count = len(client.get("/api/documents").json())
 
     # Invalid extension
@@ -261,7 +263,8 @@ def test_05_upload_extract_chunk_images_reextract_and_delete(client):
     assert r.status_code == 201
     doc = r.json()
     doc_id = doc["id"]
-    assert doc["status"] == "extracted"
+    assert doc["status"] == "ready"
+    assert doc["indexing_status"] == "indexed"
     assert doc["page_count"] == 1
     assert len(doc["images"]) == 1
 

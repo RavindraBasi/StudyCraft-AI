@@ -4,13 +4,14 @@ import StudyCraftLogo from './components/StudyCraftLogo';
 import PdfUploader from './components/PdfUploader';
 import DocumentList from './components/DocumentList';
 import StudyPanel from './components/StudyPanel';
-import { BACKEND_ORIGIN, fetchDocuments, fetchDocumentDetail, deleteDocument } from './services/api';
+import { BACKEND_ORIGIN, fetchDocuments, fetchDocumentDetail, deleteDocument, extractDocumentText } from './services/api';
 
 export default function App() {
   const [documents, setDocuments] = useState([]);
   const [selectedDocId, setSelectedDocId] = useState(null);
   const [selectedDocDetail, setSelectedDocDetail] = useState(null);
   const [loadingDocs, setLoadingDocs] = useState(false);
+  const [reprocessingDocId, setReprocessingDocId] = useState(null);
   const [backendError, setBackendError] = useState(null);
   const [actionError, setActionError] = useState(null);
   
@@ -70,6 +71,31 @@ export default function App() {
     await loadDocuments();
     if (newDoc && newDoc.id) {
       handleSelectDoc(newDoc.id);
+    }
+  };
+
+  const handleOpenExistingDoc = async (docId) => {
+    await loadDocuments();
+    if (docId) {
+      handleSelectDoc(docId);
+    }
+  };
+
+  const handleReprocessDoc = async (docId) => {
+    setActionError(null);
+    setReprocessingDocId(docId);
+    try {
+      await extractDocumentText(docId);
+      await loadDocuments();
+      if (selectedDocId === docId) {
+        await handleSelectDoc(docId);
+      }
+    } catch (err) {
+      console.error('Failed to reprocess document:', err);
+      setActionError(err.message || 'Failed to reprocess document.');
+      await loadDocuments();
+    } finally {
+      setReprocessingDocId(null);
     }
   };
 
@@ -186,12 +212,17 @@ export default function App() {
       <main className="main-layout">
         {/* Left Column: Upload & Textbook Selection */}
         <aside className="sidebar">
-          <PdfUploader onUploadSuccess={handleUploadSuccess} />
+          <PdfUploader
+            onUploadSuccess={handleUploadSuccess}
+            onOpenExisting={handleOpenExistingDoc}
+          />
           <DocumentList
             documents={documents}
             selectedDocId={selectedDocId}
             onSelectDoc={handleSelectDoc}
             onDeleteDoc={handleDeleteDoc}
+            onReprocessDoc={handleReprocessDoc}
+            reprocessingDocId={reprocessingDocId}
           />
         </aside>
 

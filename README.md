@@ -2,7 +2,9 @@
 
 StudyCraft AI is a textbook-grounded, RAG-powered academic study assistant. Upload digital PDF textbooks to extract text and embedded figures, index chunks into a local ChromaDB vector store with local ONNX embeddings (`Xenova/all-MiniLM-L6-v2`), run semantic search with page citations, and generate structured 8-section exam study notes powered by Google Gemini.
 
-> For Phase 1 audit findings, bug fixes, and verification details, see [`docs/PHASE_01_STABILITY_REPORT.md`](docs/PHASE_01_STABILITY_REPORT.md).
+> For audit, stability, and document management reports, see:
+> * [`docs/PHASE_01_STABILITY_REPORT.md`](docs/PHASE_01_STABILITY_REPORT.md)
+> * [`docs/PHASE_02A_DOCUMENT_MANAGEMENT_REPORT.md`](docs/PHASE_02A_DOCUMENT_MANAGEMENT_REPORT.md)
 
 ---
 
@@ -107,11 +109,20 @@ Open `http://localhost:5173` in your browser.
 
 ## Running Tests & Checks
 
-### Backend Phase 1 Regression Suite (Isolated Temp Storage)
+### Backend Regression & Document Management Suites (Isolated Temp Storage)
 
 ```powershell
 cd backend
-.\venv\Scripts\python.exe -m pytest tests\test_phase1_stability.py -v
+.\venv\Scripts\python.exe -m pytest tests\test_phase1_stability.py tests\test_phase2a_document_management.py -v
+```
+
+### Run Standalone Database Migration & Backfill Report (Optional)
+
+*(Migrations also run automatically and idempotently on FastAPI startup.)*
+
+```powershell
+cd backend
+.\venv\Scripts\python.exe -m app.core.migrations
 ```
 
 ### Existing QA Suite (Run with Isolated Temp Storage)

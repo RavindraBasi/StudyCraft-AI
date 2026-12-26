@@ -92,7 +92,8 @@ def run_qa_suite():
         assert test_doc_id is not None
         assert data["filename"] == "QA_Networks_Textbook.pdf"
         assert data["page_count"] == 2
-        assert data["status"] == "extracted"
+        assert data["status"] == "ready"
+        assert data["indexing_status"] == "indexed"
         log_step(2, "Upload a valid PDF", True, f"Created Doc ID: {test_doc_id}, Pages: {data['page_count']}")
     except Exception as e:
         log_step(2, "Upload a valid PDF", False, str(e))
