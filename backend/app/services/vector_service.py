@@ -131,6 +131,15 @@ class FastMiniLMEmbeddingFunction(EmbeddingFunction[Documents]):
     def name() -> str:
         return "studycraft_minilm_onnx"
 
+    def get_config(self) -> Dict[str, Any]:
+        return {"max_seq_length": self._max_seq_length}
+
+    @staticmethod
+    def build_from_config(config: Dict[str, Any]) -> "FastMiniLMEmbeddingFunction":
+        return FastMiniLMEmbeddingFunction(
+            max_seq_length=int(config.get("max_seq_length", EMBEDDING_MAX_SEQ_LENGTH))
+        )
+
     def __call__(self, input: Documents) -> Embeddings:
         if not input:
             return []
