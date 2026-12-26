@@ -102,11 +102,13 @@ export default function StudyPanel({
     setErrorMessage(null);
     setActiveTab('notes');
 
+    const modeTopK = answerMode === 'exam_10' ? 14 : answerMode === 'exam_2' ? 4 : answerMode === 'exam_5' || answerMode === 'revision' ? 8 : 10;
+
     try {
       const response = await generateExamNotes(
         finalTopic,
         selectedDocId || null,
-        6,
+        modeTopK,
         apiKeyOverride.trim() || null,
         retrievalStrategy,
         {
@@ -291,23 +293,23 @@ export default function StudyPanel({
           {/* Simple Mode: Answer Mode + Clean Toggle to Advanced Settings */}
           <div className="study-toolbar-row">
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap', flex: 1 }}>
-              <span className="quick-label" style={{ fontWeight: 600 }}>Answer mode</span>
-              <div className="chips-container" role="radiogroup" aria-label="Answer mode">
-                {ANSWER_MODES.map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={answerMode === m.id}
-                    className="topic-chip"
-                    style={
-                      answerMode === m.id
-                        ? {
-                            borderColor: 'var(--accent-blue)',
-                            background: 'rgba(56, 189, 248, 0.16)',
-                            color: 'var(--text-primary)',
-                            fontWeight: 600,
-                          }
+            <span className="quick-label" style={{ fontWeight: 600 }}>Answer mode</span>
+            <div className="chips-container" role="radiogroup" aria-label="Answer mode">
+              {ANSWER_MODES.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={answerMode === m.id}
+                  className="topic-chip"
+                  style={
+                    answerMode === m.id
+                      ? {
+                          borderColor: 'var(--accent-blue)',
+                          background: 'rgba(56, 189, 248, 0.16)',
+                          color: 'var(--text-primary)',
+                          fontWeight: 600,
+                        }
                         : undefined
                     }
                     onClick={() => setAnswerMode(m.id)}
@@ -336,6 +338,11 @@ export default function StudyPanel({
           {activeModeSpec && (
             <p style={{ fontSize: '0.76rem', color: 'var(--text-tertiary)', margin: '0.4rem 0 0' }}>
               <strong>{activeModeSpec.label}:</strong> {activeModeSpec.hint}
+              {notesData && notesData.answer_mode !== answerMode && (
+                <span style={{ color: 'var(--accent-primary)', fontWeight: 600, marginLeft: '0.5rem' }}>
+                  — Click &ldquo;Generate Notes&rdquo; to regenerate in {activeModeSpec.label} mode.
+                </span>
+              )}
             </p>
           )}
 

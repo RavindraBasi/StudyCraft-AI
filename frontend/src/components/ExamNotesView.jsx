@@ -558,18 +558,28 @@ export default function ExamNotesView({ notesData, isGenerating, onGenerateAgain
                       {clm.student_label}
                     </span>
                     <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
-                      {(clm.valid_source_ids || []).map((sid) => (
-                        <button
-                          key={sid}
-                          type="button"
-                          className="badge badge-page-tag"
-                          style={{ cursor: 'pointer', border: 'none' }}
-                          onClick={() => handleOpenCitation(sid)}
-                          title={`Open textbook source for ${sid}`}
-                        >
-                          {sid}
-                        </button>
-                      ))}
+                      {(clm.valid_source_ids || []).map((sid) => {
+                        const ref = retrieved_chunks.find(
+                          (c) => String(c.chunk_id || '').toLowerCase() === String(sid || '').toLowerCase()
+                        );
+                        const pageLabel = ref?.source_pages?.length > 1
+                          ? `pp. ${Math.min(...ref.source_pages)}–${Math.max(...ref.source_pages)}`
+                          : ref?.page_number
+                          ? `p. ${ref.page_number}`
+                          : sid;
+                        return (
+                          <button
+                            key={sid}
+                            type="button"
+                            className="badge badge-page-tag"
+                            style={{ cursor: 'pointer', border: 'none' }}
+                            onClick={() => handleOpenCitation(sid)}
+                            title={`Open textbook source (${sid})`}
+                          >
+                            {pageLabel}
+                          </button>
+                        );
+                      })}
                       {(clm.invalid_source_ids || []).map((sid) => (
                         <span key={sid} style={{ fontSize: '0.7rem', color: '#ef4444' }}>
                           invalid: {sid}
@@ -614,7 +624,7 @@ export default function ExamNotesView({ notesData, isGenerating, onGenerateAgain
                 <div className="source-chunk-meta">
                   <span className="badge badge-page-tag">Page {c.page_number}</span>
                   <span className="source-relevance">Relevance: {c.relevance_percentage}</span>
-                  <span className="source-chunk-id">{c.chunk_id}</span>
+                  {c.section_title && <span className="source-chunk-id">{c.section_title}</span>}
                 </div>
                 <p className="source-chunk-text">{c.text}</p>
               </div>

@@ -215,17 +215,19 @@ def associate_captions_with_figures(
     return results
 
 
-def _cluster_vector_drawings(page: pymupdf.Page, raster_bboxes: List[List[float]]) -> List[List[float]]:
+def _cluster_vector_drawings(
+    page: pymupdf.Page,
+    raster_bboxes: List[List[float]],
+    caption_blocks: Optional[List[Dict[str, Any]]] = None,
+) -> List[List[float]]:
     """
     Conservatively cluster PDF vector drawing instructions into academic figure regions.
     Skips tiny ornaments, single thin lines, header/footer rules, full-page frames, and
-    boxes already covered by extracted raster images. Supports both multiple separate
-    drawings and compound multi-path drawings (e.g. Matplotlib/TikZ/ReportLab shapes).
+    boxes already covered by extracted raster images. Avoids merging two separate
+    figures across an intervening caption block, and includes a caption-anchored fallback
+    when side-by-side protocol/layer diagrams split too narrowly.
     """
     drawings = page.get_drawings() or []
-    if not drawings:
-        return []
-
     pw = float(page.rect.width or 1.0)
     ph = float(page.rect.height or 1.0)
     page_area = pw * ph
@@ -244,20 +246,36 @@ def _cluster_vector_drawings(page: pymupdf.Page, raster_bboxes: List[List[float]
         if rr.width * rr.height > page_area * 0.80:
             continue
         # Skip header / footer bands
-        if rr.y1 < ph * 0.06 or rr.y0 > ph * 0.94:
+        if rr.y1 < ph * 0.05 or rr.y0 > ph * 0.95:
             continue
         sub_items = len(d.get("items") or [])
         rects.append((rr, max(1, sub_items)))
 
-    if not rects:
-        return []
+    cap_ys = [
+        (float(c["bbox"][1]), float(c["bbox"][3]))
+        for c in (caption_blocks or [])
+        if c.get("bbox")
+    ]
 
-    # Union nearby drawing rects (padding=18pt) iteratively into connected clusters
-    pad = 18.0
+    def _separated_by_caption(a: pymupdf.Rect, b: pymupdf.Rect) -> bool:
+        lo_y = min(a.y1, b.y1)
+        hi_y = max(a.y0, b.y0)
+        if lo_y > hi_y:
+            return False
+        for cy0, cy1 in cap_ys:
+            if cy0 >= lo_y - 4.0 and cy1 <= hi_y + 4.0:
+                return True
+        return False
+
+    # Union nearby drawing rects (padding=28pt keeps multi-column stacks like TCP/IP
+    # and OSI reference models unified) while never merging across a figure caption.
+    pad = 28.0
     clusters: List[Tuple[pymupdf.Rect, int]] = []
     for rr, item_cnt in rects:
         merged = False
         for i, (cr, cnt) in enumerate(clusters):
+            if _separated_by_caption(cr, rr):
+                continue
             expanded = pymupdf.Rect(cr.x0 - pad, cr.y0 - pad, cr.x1 + pad, cr.y1 + pad)
             if expanded.intersects(rr):
                 clusters[i] = (cr | rr, cnt + item_cnt)
@@ -274,6 +292,8 @@ def _cluster_vector_drawings(page: pymupdf.Page, raster_bboxes: List[List[float]
             for j in range(i + 1, len(clusters)):
                 ci, ni = clusters[i]
                 cj, nj = clusters[j]
+                if _separated_by_caption(ci, cj):
+                    continue
                 exp_i = pymupdf.Rect(ci.x0 - pad, ci.y0 - pad, ci.x1 + pad, ci.y1 + pad)
                 if exp_i.intersects(cj):
                     clusters[i] = (ci | cj, ni + nj)
@@ -282,6 +302,15 @@ def _cluster_vector_drawings(page: pymupdf.Page, raster_bboxes: List[List[float]
                     break
             if changed:
                 break
+
+    def _overlaps_existing(box: List[float], existing: List[List[float]], thresh: float = 0.45) -> bool:
+        b_area = max(1.0, (box[2] - box[0]) * (box[3] - box[1]))
+        for rb in existing:
+            ix = max(0.0, min(box[2], rb[2]) - max(box[0], rb[0]))
+            iy = max(0.0, min(box[3], rb[3]) - max(box[1], rb[1]))
+            if (ix * iy) > thresh * b_area:
+                return True
+        return False
 
     accepted: List[List[float]] = []
     for cr, cnt in clusters:
@@ -293,18 +322,84 @@ def _cluster_vector_drawings(page: pymupdf.Page, raster_bboxes: List[List[float]
             continue
         if (w * h) > page_area * MAX_VECTOR_PAGE_COVERAGE:
             continue
-        # Skip if largely overlapped by an already extracted raster image
-        box = [round(max(0.0, cr.x0 - 6), 2), round(max(0.0, cr.y0 - 6), 2), round(min(pw, cr.x1 + 6), 2), round(min(ph, cr.y1 + 6), 2)]
-        overlaps_raster = False
-        for rb in raster_bboxes:
-            ix = max(0.0, min(box[2], rb[2]) - max(box[0], rb[0]))
-            iy = max(0.0, min(box[3], rb[3]) - max(box[1], rb[1]))
-            if (ix * iy) > 0.5 * ((box[2] - box[0]) * (box[3] - box[1])):
-                overlaps_raster = True
-                break
-        if not overlaps_raster:
+        box = [round(max(0.0, cr.x0 - 8), 2), round(max(0.0, cr.y0 - 8), 2), round(min(pw, cr.x1 + 8), 2), round(min(ph, cr.y1 + 8), 2)]
+        if not _overlaps_existing(box, raster_bboxes, thresh=0.5):
             accepted.append(box)
-    return accepted
+
+    # Caption-anchored fallback: if a Figure N caption has >=2 drawing primitives
+    # above it (bounded below any previous caption) not yet captured, extract that box.
+    all_taken = list(raster_bboxes) + list(accepted)
+    for idx_c, cap in enumerate(caption_blocks or []):
+        cbox = cap.get("bbox")
+        if not cbox:
+            continue
+        cy0 = float(cbox[1])
+        # Check if any existing figure sits just above this caption already
+        already_has_fig = False
+        for eb in all_taken:
+            if eb[3] <= cy0 + 12.0 and (cy0 - eb[3]) <= max(90.0, ph * 0.14):
+                already_has_fig = True
+                break
+        if already_has_fig:
+            continue
+        prev_cap_y1 = max(
+            [float(c["bbox"][3]) for j, c in enumerate(caption_blocks or []) if j != idx_c and c.get("bbox") and float(c["bbox"][3]) < cy0 - 15.0],
+            default=ph * 0.05,
+        )
+        zone_top = max(prev_cap_y1 + 6.0, cy0 - ph * 0.45)
+        zone_rects = [
+            (rr, cnt) for rr, cnt in rects
+            if rr.y0 >= zone_top - 4.0 and rr.y1 <= cy0 + 4.0
+        ]
+        if sum(cnt for _, cnt in zone_rects) >= 2:
+            union_r = zone_rects[0][0]
+            for rr, _ in zone_rects[1:]:
+                union_r = union_r | rr
+            if union_r.width >= 45 and union_r.height >= 45 and (union_r.width * union_r.height) <= page_area * 0.78:
+                fbox = [
+                    round(max(0.0, union_r.x0 - 8), 2),
+                    round(max(0.0, union_r.y0 - 8), 2),
+                    round(min(pw, union_r.x1 + 8), 2),
+                    round(min(ph, union_r.y1 + 8), 2),
+                ]
+                if not _overlaps_existing(fbox, all_taken, thresh=0.45):
+                    accepted.append(fbox)
+                    all_taken.append(fbox)
+
+    # Expand each accepted vector box to include adjacent diagram labels (e.g. "Layer 7",
+    # "OSI", "TCP/IP", "Not present in the model") without swallowing captions or body paragraphs.
+    text_blocks = [
+        b for b in (page.get_text("blocks") or [])
+        if len(b) >= 7 and b[6] == 0 and str(b[4] or "").strip()
+    ]
+    cap_rects = [pymupdf.Rect(c["bbox"]) for c in (caption_blocks or []) if c.get("bbox")]
+    expanded_accepted: List[List[float]] = []
+    for box in accepted:
+        r = pymupdf.Rect(box)
+        label_pad_y = 22.0
+        for b in text_blocks:
+            br = pymupdf.Rect(b[0], b[1], b[2], b[3])
+            txt_clean = re.sub(r"\s+", " ", str(b[4] or "")).strip()
+            # Never swallow figure captions or long running prose paragraphs
+            if any(br.intersects(cr) for cr in cap_rects):
+                continue
+            if len(txt_clean) > 80:
+                continue
+            # Side labels (same vertical band, within 80pt left/right)
+            same_v = br.y1 >= r.y0 - 6.0 and br.y0 <= r.y1 + 6.0
+            near_h = br.x1 >= r.x0 - 80.0 and br.x0 <= r.x1 + 80.0
+            # Top short column headers like "OSI" / "TCP/IP" (within 22pt above box)
+            just_above = (r.y0 - label_pad_y) <= br.y1 <= r.y0 + 4.0 and br.x1 >= r.x0 - 20.0 and br.x0 <= r.x1 + 20.0
+            if (same_v and near_h) or just_above:
+                r = r | br
+        expanded_accepted.append([
+            round(max(0.0, r.x0 - 8.0), 2),
+            round(max(0.0, r.y0 - 8.0), 2),
+            round(min(pw, r.x1 + 8.0), 2),
+            round(min(ph, r.y1 + 8.0), 2),
+        ])
+
+    return expanded_accepted
 
 
 def extract_figures_with_intelligence(
@@ -413,9 +508,9 @@ def extract_figures_with_intelligence(
                 except Exception:
                     filtered_out.append({"page_number": page_num, "xref": xref, "reason": "corrupted_or_unreadable"})
 
-            # B. Conservative vector-drawn figures
+            # B. Conservative vector-drawn figures (caption-aware so stacks stay intact & separate)
             if enable_vector_extraction:
-                vec_boxes = _cluster_vector_drawings(page, raster_bboxes)
+                vec_boxes = _cluster_vector_drawings(page, raster_bboxes, caption_blocks=caption_blocks)
                 for vbox in vec_boxes:
                     try:
                         clip = pymupdf.Rect(vbox[0], vbox[1], vbox[2], vbox[3])

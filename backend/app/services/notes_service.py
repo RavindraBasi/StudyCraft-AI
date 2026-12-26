@@ -19,6 +19,7 @@ from app.core.config import (
 from app.services.prompt_service import (
     PROMPT_VERSION,
     build_generation_prompt,
+    humanize_citation_ids,
     validate_answer_mode,
     validate_generated_output,
 )
@@ -239,7 +240,13 @@ def _gather_textbook_images_for_notes(
         return []
 
     if topic.strip():
-        max_figs = 2 if answer_mode == "exam_2" else 4
+        visual_cue = bool(
+            re.search(
+                r"\b(picture|image|diagram|figure|fig|chart|graph|illustration|draw|sketch|architecture|model|layer|layers)\b",
+                topic.lower(),
+            )
+        )
+        max_figs = 2 if answer_mode == "exam_2" else (6 if visual_cue else 4)
         ranked = search_figures(
             query=topic.strip(),
             figures=candidate_images,
@@ -248,6 +255,17 @@ def _gather_textbook_images_for_notes(
             cited_pages=cited_pages_all,
             method="combined",
         )
+        # Ensure figures sitting directly on cited textbook pages are surfaced even if
+        # their caption wording differs slightly from the student's question.
+        seen_ids = {str(f.get("id")) for f in ranked}
+        page_exact = [f for f in candidate_images if int(f.get("page_number") or 0) in cited_pages_all]
+        for pf in page_exact:
+            if len(ranked) >= max_figs:
+                break
+            pfid = str(pf.get("id"))
+            if pfid not in seen_ids:
+                ranked.append(pf)
+                seen_ids.add(pfid)
         if answer_mode == "exam_2":
             # Concise 2-mark answers only attach strongly relevant figures
             return [
@@ -350,6 +368,21 @@ def generate_exam_notes(
 
     eff_mode = validate_answer_mode(answer_mode or DEFAULT_ANSWER_MODE)
 
+    # Mode-aware retrieval depth & context budget so 10-mark answers pull full layered
+    # architectures (e.g. all 7 OSI layers across multiple pages) instead of only 6 chunks.
+    _MODE_RETRIEVAL_DEFAULTS = {
+        "exam_2": (4, 1800),
+        "exam_5": (8, 3500),
+        "revision": (8, 3500),
+        "standard": (10, 4500),
+        "concept": (10, 4500),
+        "comparison": (10, 4500),
+        "exam_10": (14, 6500),
+    }
+    def_k, def_budget = _MODE_RETRIEVAL_DEFAULTS.get(eff_mode, (top_k, 4000))
+    eff_top_k = def_k if (top_k is None or (top_k == 6 and eff_mode != "exam_2")) else top_k
+    eff_budget = context_token_budget if context_token_budget is not None else def_budget
+
     effective_api_key = (api_key or GEMINI_API_KEY or os.getenv("GEMINI_API_KEY", "")).strip()
     if not effective_api_key:
         # Handle the case where backend/.env was created or updated after server startup
@@ -402,7 +435,7 @@ def generate_exam_notes(
         from app.services.hybrid_retrieval_service import retrieve_chunks
         ret = retrieve_chunks(
             query=topic.strip(),
-            top_k=top_k,
+            top_k=eff_top_k,
             document_id=document_id,
             strategy=strategy,
             rerank=rerank,
@@ -413,8 +446,8 @@ def generate_exam_notes(
             context_optimization=context_optimization,
             mmr=mmr,
             mmr_lambda=mmr_lambda,
-            context_token_budget=context_token_budget,
-            candidate_k=candidate_k,
+            context_token_budget=eff_budget,
+            candidate_k=max(candidate_k or 20, eff_top_k * 2),
             adaptive_candidate_pool=adaptive_candidate_pool,
         )
         retrieved_chunks = ret["results"]
@@ -633,11 +666,10 @@ def generate_exam_notes(
                 )
                 gen_duration_ms = round((time.perf_counter() - t_gen0) * 1000, 2)
 
-                notes_markdown = _extract_response_text(response)
-                parsed_sections = parse_markdown_sections(notes_markdown) if eff_mode == "standard" else None
+                notes_markdown_raw = _extract_response_text(response)
                 usage_meta = _extract_usage_metadata(response)
                 val = validate_generated_output(
-                    text=notes_markdown,
+                    text=notes_markdown_raw,
                     answer_mode=eff_mode,
                     allowed_source_ids=prompt_bundle["allowed_source_ids"],
                     word_range=mode_spec.get("word_range"),
@@ -648,13 +680,18 @@ def generate_exam_notes(
                         "Potential prompt-injection text was detected inside a textbook excerpt and isolated as untrusted data."
                     )
 
-                # Step 5: Optional Phase 5 Claim-Level NLI Citation Verification
+                # Step 5: Optional Phase 5 Claim-Level NLI Citation Verification (uses raw IDs if any)
                 from app.services.citation_verification_service import verify_generated_answer
                 citation_verification = verify_generated_answer(
-                    markdown_text=notes_markdown,
+                    markdown_text=notes_markdown_raw,
                     context_chunks=retrieved_chunks,
                     enabled=verify_citations,
                 )
+
+                # Phase 10.1 UX fix: strip/humanize any raw chunk hash IDs into clean `[p. N]` tags
+                # for student-facing Markdown, sections, and Copy All output.
+                notes_markdown = humanize_citation_ids(notes_markdown_raw, prompt_bundle["source_references"])
+                parsed_sections = parse_markdown_sections(notes_markdown) if eff_mode == "standard" else None
 
                 # Step 6: Gather Textbook Images & Web Educational Diagrams
                 textbook_images = _gather_textbook_images_for_notes(

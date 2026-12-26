@@ -156,7 +156,7 @@ RELEVANCE_THRESHOLD = _parse_float(os.getenv("RELEVANCE_THRESHOLD", "-2.0"), def
 # Phase 4: Intelligent Academic Notes & Answer Generation Modes
 DEFAULT_ANSWER_MODE = os.getenv("DEFAULT_ANSWER_MODE", "standard").strip().lower() or "standard"
 GEMINI_TEMPERATURE = max(0.0, min(1.0, _parse_float(os.getenv("GEMINI_TEMPERATURE", "0.2"), default=0.2)))
-GEMINI_MAX_OUTPUT_TOKENS = _parse_int(os.getenv("GEMINI_MAX_OUTPUT_TOKENS", "2048"), default=2048, min_value=128)
+GEMINI_MAX_OUTPUT_TOKENS = _parse_int(os.getenv("GEMINI_MAX_OUTPUT_TOKENS", "3072"), default=3072, min_value=128)
 
 # Phase 5: Local ONNX NLI Claim-Level Citation Verification
 # Verified on cross-encoder/nli-deberta-v3-xsmall (Apache-2.0, onnx/model_quint8_avx2.onnx, 87.4 MB).

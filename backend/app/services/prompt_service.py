@@ -52,7 +52,7 @@ ANSWER_MODE_SPECS: Dict[str, Dict[str, Any]] = {
             "## 2. Explanation\n"
             "Clear, step-by-step breakdown of what it is and why it matters.\n\n"
             "## 3. Important Concepts\n"
-            "Key sub-topics, principles, laws, or component elements.\n\n"
+            "Key sub-topics, principles, laws, or component elements (if it is a layered model or multi-part architecture, list EVERY layer/component present in the excerpts).\n\n"
             "## 4. Working / Process\n"
             "Step-by-step operational flow or methodology (where applicable).\n\n"
             "## 5. Example\n"
@@ -62,7 +62,7 @@ ANSWER_MODE_SPECS: Dict[str, Dict[str, Any]] = {
             "## 7. Short Revision Summary\n"
             "A 2-3 sentence rapid recap for last-minute revision.\n\n"
             "## 8. Source Pages\n"
-            "List cited textbook source IDs and page numbers strictly from the provided excerpts."
+            "List clean human-readable page citations strictly from the provided excerpts (e.g., `* Page 65 — Chapter/Section`). NEVER output raw internal hash IDs."
         ),
     },
     "exam_2": {
@@ -100,24 +100,25 @@ ANSWER_MODE_SPECS: Dict[str, Dict[str, Any]] = {
     },
     "exam_10": {
         "label": "10-Mark Answer",
-        "description": "Comprehensive long exam answer with algorithm, pros/cons & conclusion (~300–600 words).",
-        "word_range": (300, 600),
-        "max_output_tokens": 1800,
-        "temperature": 0.2,
+        "description": "Comprehensive long exam answer with full breakdown, pros/cons & conclusion (~450–900 words).",
+        "word_range": (350, 950),
+        "max_output_tokens": 3072,
+        "temperature": 0.25,
         "required_headings": [],
         "format_instructions": (
-            "Write a comprehensive 10-mark university exam answer (flexible target: 300–600 words; do NOT pad).\n"
-            "Include applicable sections with clear Markdown headings:\n"
+            "Write a DETAILED, university exam-ready 10-mark long answer (target: 450–900 words when context supports it; do NOT pad with filler).\n"
+            "If the topic is a multi-part architecture, protocol stack, or layered model (e.g., OSI 7 layers, TCP/IP layers, OS components), systematically describe EVERY layer/component covered in the excerpts (using a clean Markdown summary table plus bulleted explanations).\n"
+            "Include ALL applicable sections with clear Markdown headings:\n"
             "## Introduction\n"
             "## Definition\n"
             "## Detailed Explanation\n"
-            "## Working / Algorithm\n"
+            "## Architecture / Layers / Components (or ## Working / Algorithm)\n"
             "## Example\n"
             "## Advantages and Limitations\n"
-            "## Diagram Reference (only if figure/diagram cues appear in context)\n"
+            "## Diagram Reference (mention any Figure N-M referenced in the excerpts)\n"
             "## Conclusion\n"
-            "## Sources\n"
-            "Preserve any code fences, formulas, or numbered procedures accurately."
+            "## Source Pages\n"
+            "Cite inline using clean page tags ONLY (e.g., `[p. 65]` or `[p. 66–67]`). NEVER print internal hash codes."
         ),
     },
     "concept": {
@@ -187,7 +188,7 @@ STRICT GROUNDING & SAFETY RULES:
    - Use `[Derived Example]` for pedagogical examples adapted beyond the excerpt text.
    - Use `[Not explicitly covered in the provided textbook excerpt]` for any requested concept or section lacking textbook support.
 4. Partial Evidence: If a comparison or multi-concept question is only partially supported by the excerpts, explain ONLY the supported concepts and explicitly identify which parts lack sufficient textbook evidence.
-5. Source Identifiers: Cite ONLY the exact `chunk_id` and `page` values supplied in <TEXTBOOK_CONTEXT>. Never invent source IDs or cite chunks that are not present.
+5. Clean Student-Friendly Citations: Cite inline ONLY with clean page tags such as `[p. 65]` or `[pp. 66–67]` derived strictly from the supplied excerpt page numbers. NEVER print raw internal IDs or hash codes (such as `f140eb46_p65_c196_...`) anywhere in the answer prose or the Source Pages section. Never invent page numbers.
 6. Formatting Fidelity: Preserve mathematical symbols, Greek letters, Big-O notation, code fences (with language tags), indentation, numbered steps, and Markdown tables cleanly. Do not emit raw HTML tags."""
 
 # Basic suspicious injection pattern detection inside untrusted textbook excerpts
@@ -284,8 +285,8 @@ def build_generation_prompt(
         meta_parts = [
             f"EXCERPT {idx}",
             f"source_id={cid}",
+            f"cite_as={page_tag}" if (page_tag := (f"p. {int(pages[0])}" if len(pages) == 1 else f"pp. {int(min(pages))}–{int(max(pages))}")) else "",
             f"doc={doc_name}",
-            f"doc_id={doc_id}" if doc_id else "",
             f"pages={','.join(str(int(p)) for p in pages)}",
             f"printed_labels={','.join(str(l) for l in printed)}" if printed else "",
             f"chapter={chap}" if chap else "",
@@ -310,7 +311,8 @@ def build_generation_prompt(
         f"ORIGINAL STUDENT QUESTION / TOPIC:\n\"{topic.strip()}\"\n"
         f"{partial_block}\n"
         f"AVAILABLE SOURCE PAGES: {source_pages_str}\n"
-        f"VALID SOURCE IDs: {', '.join(sorted(allowed_source_ids))}\n\n"
+        f"CITATION RULE: Cite inline using ONLY clean page tags like `[p. 65]` or `[pp. 66–67]`. "
+        f"Never output internal chunk IDs or hex hashes.\n\n"
         f"<TEXTBOOK_CONTEXT>\n{full_context}</TEXTBOOK_CONTEXT>\n\n"
         f"OUTPUT FORMAT REQUIREMENTS:\n{spec['format_instructions']}"
     )
@@ -326,6 +328,59 @@ def build_generation_prompt(
         "source_references": build_source_references(chunks),
         "injection_warning": injection_detected,
     }
+
+
+_RAW_CHUNK_ID_RE = re.compile(r"\b[a-f0-9]{8}_p(\d+)_c\d+(?:_[a-f0-9]{6,12})?\b", re.IGNORECASE)
+_BRACKET_CHUNK_LIST_RE = re.compile(
+    r"\[(?:\s*[a-f0-9]{8}_p\d+_c\d+(?:_[a-f0-9]{6,12})?\s*,?)+\]",
+    re.IGNORECASE,
+)
+
+
+def humanize_citation_ids(text: str, source_references: Optional[List[Dict[str, Any]]] = None) -> str:
+    """
+    Replace any raw internal chunk hash IDs (e.g. `[f140eb46_p65_c196_1148a90976]`)
+    with clean, student-friendly page citations (e.g. `[p. 65]`, `[pp. 66–67]`).
+    Preserves all prose, Markdown tables, headings, code fences, and math.
+    """
+    if not text:
+        return ""
+    page_map: Dict[str, str] = {}
+    for ref in source_references or []:
+        cid = str(ref.get("chunk_id") or "").lower()
+        pages = sorted({int(p) for p in (ref.get("source_pages") or [ref.get("page_number", 1)]) if p})
+        if not cid or not pages:
+            continue
+        if len(pages) == 1:
+            page_map[cid] = f"p. {pages[0]}"
+        else:
+            page_map[cid] = f"pp. {pages[0]}–{pages[-1]}"
+
+    def _fmt_cid(cid_str: str, fallback_page: str) -> str:
+        return page_map.get(cid_str.lower(), f"p. {fallback_page}")
+
+    def _replace_bracket(match: re.Match) -> str:
+        inner = match.group(0)[1:-1]
+        labels: List[str] = []
+        seen = set()
+        for m in _RAW_CHUNK_ID_RE.finditer(inner):
+            lbl = _fmt_cid(m.group(0), m.group(1))
+            if lbl not in seen:
+                seen.add(lbl)
+                labels.append(lbl)
+        return f"[{', '.join(labels)}]" if labels else match.group(0)
+
+    cleaned = _BRACKET_CHUNK_LIST_RE.sub(_replace_bracket, text)
+    # Clean source bullet lines like `* \`f140eb46_p65_c196_1148a90976\` (Page 65)`
+    cleaned = re.sub(
+        r"^(\s*[-*]\s*)`[a-f0-9]{8}_p\d+_c\d+(?:_[a-f0-9]{6,12})?`\s*\((Pages?\s+[\d–\-,\s]+)\)",
+        r"\1**\2**",
+        cleaned,
+        flags=re.IGNORECASE | re.MULTILINE,
+    )
+    # Replace any remaining stray bare chunk IDs
+    cleaned = _RAW_CHUNK_ID_RE.sub(lambda m: _fmt_cid(m.group(0), m.group(1)), cleaned)
+    return cleaned
 
 
 _CITED_SOURCE_ID_RE = re.compile(
