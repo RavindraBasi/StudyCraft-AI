@@ -29,6 +29,9 @@ def generate_notes_endpoint(
             top_k=req.top_k,
             api_key=req.api_key,
             strategy=req.strategy,
+            rerank=req.rerank,
+            relevance_filter=req.relevance_filter,
+            relevance_threshold=req.relevance_threshold,
         )
         return notes_data
     except GeminiServiceError as e:

@@ -340,6 +340,12 @@ class SearchResultChunkSchema(BaseModel):
     rrf_score: Optional[float] = None
     retrieval_strategy: Optional[str] = None
     retrieval_sources: List[str] = []
+    # Phase 3B: Cross-encoder reranking & relevance filtering diagnostics
+    pre_rerank_rank: Optional[int] = None
+    reranker_rank: Optional[int] = None
+    reranker_score: Optional[float] = None
+    reranker_truncated: bool = False
+    filtered_out: bool = False
 
 
 class SearchRequestSchema(BaseModel):
@@ -351,6 +357,9 @@ class SearchRequestSchema(BaseModel):
         pattern="^(dense|sparse|hybrid)$",
         description="Retrieval strategy: dense, sparse, or hybrid (RRF)",
     )
+    rerank: Optional[bool] = Field(None, description="Enable/disable cross-encoder reranking")
+    relevance_filter: Optional[bool] = Field(None, description="Enable/disable logit relevance filtering")
+    relevance_threshold: Optional[float] = Field(None, description="Optional override for logit threshold")
 
 
 class SearchResponseSchema(BaseModel):
@@ -365,6 +374,20 @@ class SearchResponseSchema(BaseModel):
     degraded_reason: Optional[str] = None
     rrf_k: Optional[int] = None
     search_duration_ms: Optional[float] = None
+    # Phase 3B: Reranking & evidence diagnostics
+    reranking_requested: bool = False
+    reranking_applied: bool = False
+    reranking_degraded: bool = False
+    reranking_reason: Optional[str] = None
+    reranker_model: Optional[str] = None
+    reranking_duration_ms: Optional[float] = None
+    relevance_filter_enabled: bool = False
+    relevance_threshold: Optional[float] = None
+    candidates_before_filter: Optional[int] = None
+    candidates_after_filter: Optional[int] = None
+    filtered_out_count: int = 0
+    evidence_status: Optional[str] = None
+    evidence_message: Optional[str] = None
 
 
 class GenerateNotesRequestSchema(BaseModel):
@@ -377,6 +400,9 @@ class GenerateNotesRequestSchema(BaseModel):
         pattern="^(dense|sparse|hybrid)$",
         description="Retrieval strategy: dense, sparse, or hybrid (RRF)",
     )
+    rerank: Optional[bool] = Field(None, description="Enable/disable cross-encoder reranking")
+    relevance_filter: Optional[bool] = Field(None, description="Enable/disable logit relevance filtering")
+    relevance_threshold: Optional[float] = Field(None, description="Optional override for logit threshold")
 
 
 class GenerateNotesResponseSchema(BaseModel):
@@ -393,6 +419,19 @@ class GenerateNotesResponseSchema(BaseModel):
     retrieval_strategy: Optional[str] = None
     degraded: bool = False
     degraded_reason: Optional[str] = None
+    # Phase 3B: Reranking & evidence status
+    reranking_requested: bool = False
+    reranking_applied: bool = False
+    reranking_degraded: bool = False
+    reranking_reason: Optional[str] = None
+    reranker_model: Optional[str] = None
+    reranking_duration_ms: Optional[float] = None
+    relevance_filter_enabled: bool = False
+    candidates_before_filter: Optional[int] = None
+    candidates_after_filter: Optional[int] = None
+    filtered_out_count: int = 0
+    evidence_status: Optional[str] = None
+    evidence_message: Optional[str] = None
 
 
 

@@ -1,13 +1,30 @@
 import io
 import os
+import shutil
 import sys
 import json
+import tempfile
 import time
 from pathlib import Path
 
 # Ensure UTF-8 output on Windows
 sys.stdout.reconfigure(encoding='utf-8')
 sys.path.insert(0, str(Path(__file__).parent))
+
+# Strict offline & storage isolation BEFORE importing app.*
+# Prevents PowerShell empty-env-var quirk from loading backend/.env credentials
+# and ensures QA never touches real user SQLite/uploads/ChromaDB data.
+os.environ["STUDYCRAFT_DISABLE_DOTENV"] = "1"
+os.environ["GEMINI_API_KEY"] = ""
+
+_QA_TMP_DIR = None
+if not os.environ.get("DATABASE_URL"):
+    _QA_TMP_DIR = tempfile.mkdtemp(prefix="studycraft_qa_")
+    os.environ["DATABASE_URL"] = f"sqlite:///{Path(_QA_TMP_DIR) / 'qa.db'}"
+    os.environ["STORAGE_DIR"] = str(Path(_QA_TMP_DIR) / "storage")
+    os.environ["CHROMA_DIR"] = str(Path(_QA_TMP_DIR) / "storage" / "chromadb")
+    os.environ["UPLOAD_DIR"] = str(Path(_QA_TMP_DIR) / "storage" / "uploads")
+    os.environ["IMAGES_DIR"] = str(Path(_QA_TMP_DIR) / "storage" / "images")
 
 import pypdf
 from fastapi.testclient import TestClient
@@ -292,4 +309,12 @@ def run_qa_suite():
     print("=" * 80)
 
 if __name__ == "__main__":
-    run_qa_suite()
+    try:
+        run_qa_suite()
+    finally:
+        if _QA_TMP_DIR:
+            try:
+                engine.dispose()
+            except Exception:
+                pass
+            shutil.rmtree(_QA_TMP_DIR, ignore_errors=True)

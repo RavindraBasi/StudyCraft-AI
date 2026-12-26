@@ -13,17 +13,26 @@ Raw BM25 scores and cosine similarity scores are NEVER directly added together.
 
 import logging
 import time
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from sqlalchemy.orm import Session
 
 from app.core.config import (
     DENSE_CANDIDATE_K,
+    RELEVANCE_FILTER_ENABLED,
+    RELEVANCE_THRESHOLD,
+    RERANKER_BATCH_SIZE,
+    RERANKER_CANDIDATE_K,
+    RERANKER_MAX_SEQ_LENGTH,
+    RERANKER_MODEL,
+    RERANKER_TIMEOUT,
+    RERANKING_ENABLED,
     RETRIEVAL_STRATEGY,
     RETRIEVAL_TOP_K,
     RRF_K,
     SPARSE_CANDIDATE_K,
 )
+from app.services.reranking_service import rerank_candidates
 from app.services.sparse_retrieval_service import search_sparse_chunks
 from app.services.vector_service import search_similar_chunks
 
@@ -31,6 +40,9 @@ logger = logging.getLogger(__name__)
 
 VALID_STRATEGIES = {"dense", "sparse", "hybrid"}
 ELIGIBLE_STATUSES = ("ready", "extracted")
+INSUFFICIENT_EVIDENCE_MESSAGE = (
+    "The selected textbooks do not contain sufficient relevant information for this topic."
+)
 
 
 class RetrievalServiceError(Exception):
@@ -142,6 +154,32 @@ def _normalize_dense_candidates(candidates: List[Dict[str, Any]]) -> List[Dict[s
     return out
 
 
+def apply_relevance_filter(
+    candidates: List[Dict[str, Any]],
+    threshold: float,
+) -> Tuple[List[Dict[str, Any]], int]:
+    """
+    Filter reranked candidates using a cross-encoder logit threshold.
+    Returns (accepted_candidates, filtered_out_count).
+    Candidates without a reranker_score are NOT rejected here so missing
+    reranker scores never masquerade as irrelevant textbook content.
+    """
+    accepted: List[Dict[str, Any]] = []
+    filtered_out = 0
+    for item in candidates:
+        score = item.get("reranker_score")
+        if score is None:
+            item["filtered_out"] = False
+            accepted.append(item)
+        elif float(score) >= float(threshold):
+            item["filtered_out"] = False
+            accepted.append(item)
+        else:
+            item["filtered_out"] = True
+            filtered_out += 1
+    return accepted, filtered_out
+
+
 def retrieve_chunks(
     query: str,
     top_k: int = RETRIEVAL_TOP_K,
@@ -150,12 +188,16 @@ def retrieve_chunks(
     dense_k: Optional[int] = None,
     sparse_k: Optional[int] = None,
     rrf_k: Optional[int] = None,
+    rerank: Optional[bool] = None,
+    candidate_k: Optional[int] = None,
+    relevance_filter: Optional[bool] = None,
+    relevance_threshold: Optional[float] = None,
     db: Optional[Session] = None,
 ) -> Dict[str, Any]:
     """
-    Unified retrieval interface supporting 'dense', 'sparse', and 'hybrid' (RRF).
-    Provides explicit degradation metadata when one leg of hybrid retrieval fails.
-    Never silently fabricates results.
+    Unified retrieval interface supporting 'dense', 'sparse', and 'hybrid' (RRF),
+    followed by optional local ONNX cross-encoder reranking, optional relevance
+    filtering, and explicit evidence-status reporting.
     """
     req_strategy = (strategy or RETRIEVAL_STRATEGY or "hybrid").strip().lower()
     if req_strategy not in VALID_STRATEGIES:
@@ -165,8 +207,19 @@ def retrieve_chunks(
         )
 
     eff_top_k = max(1, int(top_k))
-    eff_dense_k = max(eff_top_k, int(dense_k if dense_k is not None else DENSE_CANDIDATE_K))
-    eff_sparse_k = max(eff_top_k, int(sparse_k if sparse_k is not None else SPARSE_CANDIDATE_K))
+    eff_rerank = RERANKING_ENABLED if rerank is None else bool(rerank)
+    eff_filter = RELEVANCE_FILTER_ENABLED if relevance_filter is None else bool(relevance_filter)
+    eff_threshold = (
+        float(RELEVANCE_THRESHOLD) if relevance_threshold is None else float(relevance_threshold)
+    )
+    eff_candidate_k = max(
+        eff_top_k,
+        int(candidate_k if candidate_k is not None else RERANKER_CANDIDATE_K),
+    )
+    pool_k = eff_candidate_k if eff_rerank else eff_top_k
+
+    eff_dense_k = max(pool_k, int(dense_k if dense_k is not None else DENSE_CANDIDATE_K))
+    eff_sparse_k = max(pool_k, int(sparse_k if sparse_k is not None else SPARSE_CANDIDATE_K))
     eff_rrf_k = max(1, int(rrf_k if rrf_k is not None else RRF_K))
 
     if not query or not query.strip():
@@ -178,6 +231,19 @@ def retrieve_chunks(
             "degraded_reason": None,
             "rrf_k": eff_rrf_k if req_strategy == "hybrid" else None,
             "search_duration_ms": 0.0,
+            "reranking_requested": eff_rerank,
+            "reranking_applied": False,
+            "reranking_degraded": False,
+            "reranking_reason": None,
+            "reranker_model": RERANKER_MODEL if eff_rerank else None,
+            "reranking_duration_ms": 0.0,
+            "relevance_filter_enabled": eff_filter,
+            "relevance_threshold": eff_threshold if eff_filter else None,
+            "candidates_before_filter": 0,
+            "candidates_after_filter": 0,
+            "filtered_out_count": 0,
+            "evidence_status": "insufficient_evidence",
+            "evidence_message": INSUFFICIENT_EVIDENCE_MESSAGE,
             "total_results": 0,
             "results": [],
         }
@@ -199,7 +265,7 @@ def retrieve_chunks(
             try:
                 raw_dense = search_similar_chunks(
                     query=query.strip(),
-                    top_k=eff_dense_k if req_strategy == "hybrid" else eff_top_k,
+                    top_k=eff_dense_k if req_strategy == "hybrid" else pool_k,
                     document_id=document_id,
                 )
                 dense_candidates = _normalize_dense_candidates(_filter_eligible_chunks(raw_dense, db))
@@ -211,7 +277,7 @@ def retrieve_chunks(
             try:
                 sparse_candidates = search_sparse_chunks(
                     query=query.strip(),
-                    top_k=eff_sparse_k if req_strategy == "hybrid" else eff_top_k,
+                    top_k=eff_sparse_k if req_strategy == "hybrid" else pool_k,
                     document_id=document_id,
                     db=db,
                 )
@@ -222,21 +288,21 @@ def retrieve_chunks(
         degraded = False
         degraded_reason: Optional[str] = None
         actual_strategy = req_strategy
-        final_results: List[Dict[str, Any]] = []
+        candidate_pool: List[Dict[str, Any]] = []
 
         if req_strategy == "dense":
             if dense_error is not None:
                 raise RetrievalServiceError(
                     "Semantic (dense) search is temporarily unavailable.", status_code=503
                 )
-            final_results = dense_candidates[:eff_top_k]
+            candidate_pool = dense_candidates[:pool_k]
 
         elif req_strategy == "sparse":
             if sparse_error is not None:
                 raise RetrievalServiceError(
                     "Keyword (BM25) search is temporarily unavailable.", status_code=503
                 )
-            final_results = sparse_candidates[:eff_top_k]
+            candidate_pool = sparse_candidates[:pool_k]
 
         else:  # hybrid
             if dense_error is not None and sparse_error is not None:
@@ -248,19 +314,75 @@ def retrieve_chunks(
                 actual_strategy = "sparse"
                 degraded = True
                 degraded_reason = "Semantic search was unavailable; fell back to keyword (BM25) search."
-                final_results = sparse_candidates[:eff_top_k]
+                candidate_pool = sparse_candidates[:pool_k]
             elif sparse_error is not None:
                 actual_strategy = "dense"
                 degraded = True
                 degraded_reason = "Keyword (BM25) search was unavailable; fell back to semantic search."
-                final_results = dense_candidates[:eff_top_k]
+                candidate_pool = dense_candidates[:pool_k]
             else:
-                final_results = compute_rrf_fusion(
+                candidate_pool = compute_rrf_fusion(
                     dense_results=dense_candidates,
                     sparse_results=sparse_candidates,
                     rrf_k=eff_rrf_k,
-                    top_k=eff_top_k,
+                    top_k=pool_k,
                 )
+
+        # Stage 2: Optional Cross-Encoder Reranking
+        reranking_applied = False
+        reranking_degraded = False
+        reranking_reason: Optional[str] = None
+        reranker_model_used: Optional[str] = RERANKER_MODEL if eff_rerank else None
+        reranking_duration_ms = 0.0
+
+        if eff_rerank and candidate_pool:
+            rr = rerank_candidates(
+                query=query.strip(),
+                candidates=candidate_pool,
+                model_name=RERANKER_MODEL,
+                batch_size=RERANKER_BATCH_SIZE,
+                max_seq_length=RERANKER_MAX_SEQ_LENGTH,
+                timeout_seconds=RERANKER_TIMEOUT,
+            )
+            candidate_pool = rr["results"]
+            reranking_applied = rr["reranking_applied"]
+            reranking_degraded = rr["reranking_degraded"]
+            reranking_reason = rr["reranking_reason"]
+            reranker_model_used = rr["reranker_model"]
+            reranking_duration_ms = rr["reranking_duration_ms"]
+            if reranking_degraded:
+                degraded = True
+                degraded_reason = (
+                    f"{degraded_reason} {reranking_reason}".strip()
+                    if degraded_reason
+                    else reranking_reason
+                )
+        else:
+            for pre_rank, item in enumerate(candidate_pool, start=1):
+                item["pre_rerank_rank"] = pre_rank
+
+        # Stage 3: Optional Relevance Filtering (only when reranker actually produced logits)
+        candidates_before_filter = len(candidate_pool)
+        filtered_out_count = 0
+        if eff_filter and reranking_applied:
+            candidate_pool, filtered_out_count = apply_relevance_filter(
+                candidate_pool, threshold=eff_threshold
+            )
+        candidates_after_filter = len(candidate_pool)
+
+        final_results = candidate_pool[:eff_top_k]
+
+        # Stage 4: Evidence Status Classification
+        # Never treat reranker failure as insufficient textbook evidence.
+        if reranking_degraded or (degraded and final_results):
+            evidence_status = "retrieval_degraded"
+            evidence_message = degraded_reason
+        elif not final_results:
+            evidence_status = "insufficient_evidence"
+            evidence_message = INSUFFICIENT_EVIDENCE_MESSAGE
+        else:
+            evidence_status = "sufficient_evidence"
+            evidence_message = None
 
         elapsed_ms = round((time.perf_counter() - t0) * 1000, 2)
         return {
@@ -271,6 +393,19 @@ def retrieve_chunks(
             "degraded_reason": degraded_reason,
             "rrf_k": eff_rrf_k if actual_strategy == "hybrid" else None,
             "search_duration_ms": elapsed_ms,
+            "reranking_requested": eff_rerank,
+            "reranking_applied": reranking_applied,
+            "reranking_degraded": reranking_degraded,
+            "reranking_reason": reranking_reason,
+            "reranker_model": reranker_model_used,
+            "reranking_duration_ms": reranking_duration_ms,
+            "relevance_filter_enabled": eff_filter,
+            "relevance_threshold": eff_threshold if eff_filter else None,
+            "candidates_before_filter": candidates_before_filter,
+            "candidates_after_filter": candidates_after_filter,
+            "filtered_out_count": filtered_out_count,
+            "evidence_status": evidence_status,
+            "evidence_message": evidence_message,
             "total_results": len(final_results),
             "results": final_results,
         }

@@ -231,6 +231,9 @@ def generate_exam_notes(
     top_k: int = 6,
     api_key: Optional[str] = None,
     strategy: Optional[str] = None,
+    rerank: Optional[bool] = None,
+    relevance_filter: Optional[bool] = None,
+    relevance_threshold: Optional[float] = None,
 ) -> Dict[str, Any]:
     """
     Complete RAG Notes Generation Pipeline:
@@ -245,10 +248,11 @@ def generate_exam_notes(
     effective_api_key = (api_key or GEMINI_API_KEY or os.getenv("GEMINI_API_KEY", "")).strip()
     if not effective_api_key:
         # Handle the case where backend/.env was created or updated after server startup
-        # (never overrides an explicitly set process env var, including empty string in tests).
-        from dotenv import load_dotenv
-        from app.core.config import BASE_DIR
-        if "GEMINI_API_KEY" not in os.environ:
+        # (never overrides an explicitly set process env var, or when dotenv is disabled in tests).
+        disable_dotenv = os.getenv("STUDYCRAFT_DISABLE_DOTENV", "").strip().lower() in ("1", "true", "yes")
+        if not disable_dotenv and "GEMINI_API_KEY" not in os.environ:
+            from dotenv import load_dotenv
+            from app.core.config import BASE_DIR
             load_dotenv(BASE_DIR / ".env", override=False)
             effective_api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not effective_api_key:
@@ -261,18 +265,71 @@ def generate_exam_notes(
     retrieval_strategy_used = strategy
     retrieval_degraded = False
     retrieval_degraded_reason: Optional[str] = None
-    if strategy is not None:
+    rerank_meta: Dict[str, Any] = {
+        "reranking_requested": False,
+        "reranking_applied": False,
+        "reranking_degraded": False,
+        "reranking_reason": None,
+        "reranker_model": None,
+        "reranking_duration_ms": None,
+        "relevance_filter_enabled": False,
+        "candidates_before_filter": None,
+        "candidates_after_filter": None,
+        "filtered_out_count": 0,
+        "evidence_status": "sufficient_evidence",
+        "evidence_message": None,
+    }
+    if strategy is not None or rerank is not None or relevance_filter is not None:
         from app.services.hybrid_retrieval_service import retrieve_chunks
         ret = retrieve_chunks(
             query=topic.strip(),
             top_k=top_k,
             document_id=document_id,
             strategy=strategy,
+            rerank=rerank,
+            relevance_filter=relevance_filter,
+            relevance_threshold=relevance_threshold,
         )
         retrieved_chunks = ret["results"]
         retrieval_strategy_used = ret["actual_strategy"]
         retrieval_degraded = ret["degraded"]
         retrieval_degraded_reason = ret["degraded_reason"]
+        rerank_meta = {
+            "reranking_requested": ret.get("reranking_requested", False),
+            "reranking_applied": ret.get("reranking_applied", False),
+            "reranking_degraded": ret.get("reranking_degraded", False),
+            "reranking_reason": ret.get("reranking_reason"),
+            "reranker_model": ret.get("reranker_model"),
+            "reranking_duration_ms": ret.get("reranking_duration_ms"),
+            "relevance_filter_enabled": ret.get("relevance_filter_enabled", False),
+            "candidates_before_filter": ret.get("candidates_before_filter"),
+            "candidates_after_filter": ret.get("candidates_after_filter"),
+            "filtered_out_count": ret.get("filtered_out_count", 0),
+            "evidence_status": ret.get("evidence_status"),
+            "evidence_message": ret.get("evidence_message"),
+        }
+        # If validated relevance filter rejected all candidates, return structured
+        # insufficient-evidence response WITHOUT calling Gemini.
+        if (
+            rerank_meta["evidence_status"] == "insufficient_evidence"
+            and rerank_meta["filtered_out_count"] > 0
+        ):
+            return {
+                "topic": topic.strip(),
+                "document_id": document_id,
+                "document_name": "Selected Textbooks",
+                "source_pages": [],
+                "retrieved_chunks_count": 0,
+                "notes_markdown": "",
+                "sections": None,
+                "retrieved_chunks": [],
+                "textbook_images": [],
+                "web_images": [],
+                "retrieval_strategy": retrieval_strategy_used,
+                "degraded": retrieval_degraded,
+                "degraded_reason": retrieval_degraded_reason,
+                **rerank_meta,
+            }
     else:
         retrieved_chunks = search_similar_chunks(
             query=topic.strip(),
@@ -470,6 +527,7 @@ Please generate the complete study notes following the 8 required sections (Defi
                     "retrieval_strategy": retrieval_strategy_used,
                     "degraded": retrieval_degraded,
                     "degraded_reason": retrieval_degraded_reason,
+                    **rerank_meta,
                 }
             except GeminiServiceError:
                 raise

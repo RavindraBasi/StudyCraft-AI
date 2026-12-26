@@ -6,9 +6,12 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
 # Load .env from backend directory and project root without overriding process env
-load_dotenv(BASE_DIR / ".env", override=False)
-load_dotenv(BASE_DIR.parent / ".env", override=False)
-load_dotenv(override=False)
+# Tests can set STUDYCRAFT_DISABLE_DOTENV=1 to prevent accidentally reading backend/.env
+_DISABLE_DOTENV = os.getenv("STUDYCRAFT_DISABLE_DOTENV", "").strip().lower() in ("1", "true", "yes")
+if not _DISABLE_DOTENV:
+    load_dotenv(BASE_DIR / ".env", override=False)
+    load_dotenv(BASE_DIR.parent / ".env", override=False)
+    load_dotenv(override=False)
 
 
 def _resolve_path(env_value: str, default: Path) -> Path:
@@ -33,6 +36,27 @@ def _parse_int(env_value: str, default: int, min_value: int = 0) -> int:
         return max(min_value, parsed)
     except (TypeError, ValueError):
         return default
+
+
+def _parse_float(env_value: str, default: float) -> float:
+    try:
+        val = float(env_value)
+        if val != val:  # NaN guard
+            return default
+        return val
+    except (TypeError, ValueError):
+        return default
+
+
+def _parse_bool(env_value: str, default: bool) -> bool:
+    if env_value is None or str(env_value).strip() == "":
+        return default
+    raw = str(env_value).strip().lower()
+    if raw in ("1", "true", "yes", "on"):
+        return True
+    if raw in ("0", "false", "no", "off"):
+        return False
+    return default
 
 
 STORAGE_DIR = _resolve_path(os.getenv("STORAGE_DIR", ""), BASE_DIR / "storage")
@@ -91,6 +115,26 @@ DENSE_CANDIDATE_K = _parse_int(os.getenv("DENSE_CANDIDATE_K", "20"), default=20,
 SPARSE_CANDIDATE_K = _parse_int(os.getenv("SPARSE_CANDIDATE_K", "20"), default=20, min_value=1)
 RRF_K = _parse_int(os.getenv("RRF_K", "60"), default=60, min_value=1)
 RETRIEVAL_TOP_K = _parse_int(os.getenv("RETRIEVAL_TOP_K", "5"), default=5, min_value=1)
+
+# Phase 3B: Local ONNX Cross-Encoder Reranking & Relevance Filtering
+# Verified on cross-encoder/ms-marco-MiniLM-L6-v2 (Apache-2.0, ONNX max_position_embeddings=512).
+RERANKING_ENABLED = _parse_bool(os.getenv("RERANKING_ENABLED", "true"), default=True)
+RERANKER_MODEL = (
+    os.getenv("RERANKER_MODEL", "cross-encoder/ms-marco-MiniLM-L6-v2").strip()
+    or "cross-encoder/ms-marco-MiniLM-L6-v2"
+)
+RERANKER_CANDIDATE_K = _parse_int(os.getenv("RERANKER_CANDIDATE_K", "20"), default=20, min_value=1)
+RERANKER_TOP_K = _parse_int(os.getenv("RERANKER_TOP_K", "5"), default=5, min_value=1)
+RERANKER_BATCH_SIZE = _parse_int(os.getenv("RERANKER_BATCH_SIZE", "8"), default=8, min_value=1)
+RERANKER_MAX_SEQ_LENGTH = min(
+    512, _parse_int(os.getenv("RERANKER_MAX_SEQ_LENGTH", "512"), default=512, min_value=32)
+)
+RERANKER_TIMEOUT = max(0.5, _parse_float(os.getenv("RERANKER_TIMEOUT", "15.0"), default=15.0))
+
+# Relevance filtering stays disabled by default until validated on real noisy textbooks.
+# -2.0 is the dev-calibrated raw logit threshold from backend/evaluation/evaluate_reranking.py.
+RELEVANCE_FILTER_ENABLED = _parse_bool(os.getenv("RELEVANCE_FILTER_ENABLED", "false"), default=False)
+RELEVANCE_THRESHOLD = _parse_float(os.getenv("RELEVANCE_THRESHOLD", "-2.0"), default=-2.0)
 
 
 

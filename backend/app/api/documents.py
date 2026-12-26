@@ -1016,13 +1016,16 @@ def search_textbook_chunks_post(
     req: SearchRequestSchema,
     db: Session = Depends(get_db),
 ):
-    """Search textbook chunks using dense, sparse (BM25), or hybrid (RRF) retrieval."""
+    """Search textbook chunks using dense, sparse (BM25), or hybrid (RRF) + optional reranking."""
     try:
         retrieval = retrieve_chunks(
             query=req.query,
             top_k=req.top_k,
             document_id=req.document_id,
             strategy=req.strategy,
+            rerank=req.rerank,
+            relevance_filter=req.relevance_filter,
+            relevance_threshold=req.relevance_threshold,
             db=db,
         )
     except ValueError as e:
@@ -1044,6 +1047,19 @@ def search_textbook_chunks_post(
         "degraded_reason": retrieval["degraded_reason"],
         "rrf_k": retrieval["rrf_k"],
         "search_duration_ms": retrieval["search_duration_ms"],
+        "reranking_requested": retrieval["reranking_requested"],
+        "reranking_applied": retrieval["reranking_applied"],
+        "reranking_degraded": retrieval["reranking_degraded"],
+        "reranking_reason": retrieval["reranking_reason"],
+        "reranker_model": retrieval["reranker_model"],
+        "reranking_duration_ms": retrieval["reranking_duration_ms"],
+        "relevance_filter_enabled": retrieval["relevance_filter_enabled"],
+        "relevance_threshold": retrieval["relevance_threshold"],
+        "candidates_before_filter": retrieval["candidates_before_filter"],
+        "candidates_after_filter": retrieval["candidates_after_filter"],
+        "filtered_out_count": retrieval["filtered_out_count"],
+        "evidence_status": retrieval["evidence_status"],
+        "evidence_message": retrieval["evidence_message"],
     }
 
 
@@ -1053,6 +1069,9 @@ def search_textbook_chunks_get(
     top_k: int = Query(5, ge=1, le=20),
     document_id: Optional[str] = None,
     strategy: Optional[str] = Query(None, pattern="^(dense|sparse|hybrid)$"),
+    rerank: Optional[bool] = None,
+    relevance_filter: Optional[bool] = None,
+    relevance_threshold: Optional[float] = None,
     db: Session = Depends(get_db),
 ):
     """Search endpoint with GET query parameter support."""
@@ -1062,6 +1081,9 @@ def search_textbook_chunks_get(
             top_k=top_k,
             document_id=document_id,
             strategy=strategy,
+            rerank=rerank,
+            relevance_filter=relevance_filter,
+            relevance_threshold=relevance_threshold,
             db=db,
         )
     except ValueError as e:
@@ -1083,6 +1105,19 @@ def search_textbook_chunks_get(
         "degraded_reason": retrieval["degraded_reason"],
         "rrf_k": retrieval["rrf_k"],
         "search_duration_ms": retrieval["search_duration_ms"],
+        "reranking_requested": retrieval["reranking_requested"],
+        "reranking_applied": retrieval["reranking_applied"],
+        "reranking_degraded": retrieval["reranking_degraded"],
+        "reranking_reason": retrieval["reranking_reason"],
+        "reranker_model": retrieval["reranker_model"],
+        "reranking_duration_ms": retrieval["reranking_duration_ms"],
+        "relevance_filter_enabled": retrieval["relevance_filter_enabled"],
+        "relevance_threshold": retrieval["relevance_threshold"],
+        "candidates_before_filter": retrieval["candidates_before_filter"],
+        "candidates_after_filter": retrieval["candidates_after_filter"],
+        "filtered_out_count": retrieval["filtered_out_count"],
+        "evidence_status": retrieval["evidence_status"],
+        "evidence_message": retrieval["evidence_message"],
     }
 
 
