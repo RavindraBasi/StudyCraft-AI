@@ -69,6 +69,29 @@ PHASE_2B_PAGE_COLUMNS: Dict[str, str] = {
     "section_title": "TEXT",
 }
 
+PHASE_2C_DOCUMENT_COLUMNS: Dict[str, str] = {
+    "chunking_strategy": "TEXT",
+    "chunking_version": "TEXT",
+    "avg_chunk_tokens": "FLOAT",
+    "min_chunk_tokens": "INTEGER",
+    "max_chunk_tokens": "INTEGER",
+    "vector_count": "INTEGER DEFAULT 0",
+}
+
+PHASE_2C_CHUNK_COLUMNS: Dict[str, str] = {
+    "page_start": "INTEGER",
+    "page_end": "INTEGER",
+    "source_pages_json": "TEXT",
+    "printed_page_labels_json": "TEXT",
+    "token_count": "INTEGER",
+    "overlap_tokens": "INTEGER DEFAULT 0",
+    "chapter_title": "TEXT",
+    "section_title": "TEXT",
+    "content_type": "TEXT",
+    "chunking_strategy": "TEXT",
+    "chunking_version": "TEXT",
+}
+
 _ACTIVE_STATUS_SQL = ", ".join(f"'{s}'" for s in ACTIVE_DOCUMENT_STATUSES)
 
 
@@ -94,8 +117,12 @@ def run_phase2a_migrations(engine: Engine, upload_dir: Path) -> Dict[str, Any]:
     existing_cols = {col["name"] for col in inspector.get_columns("documents")}
 
     with engine.begin() as conn:
-        # 1. Add missing columns idempotently (Phase 2A + Phase 2B)
-        for col_name, col_type in {**PHASE_2A_DOCUMENT_COLUMNS, **PHASE_2B_DOCUMENT_COLUMNS}.items():
+        # 1. Add missing columns idempotently (Phase 2A + Phase 2B + Phase 2C)
+        for col_name, col_type in {
+            **PHASE_2A_DOCUMENT_COLUMNS,
+            **PHASE_2B_DOCUMENT_COLUMNS,
+            **PHASE_2C_DOCUMENT_COLUMNS,
+        }.items():
             if col_name not in existing_cols:
                 conn.execute(text(f"ALTER TABLE documents ADD COLUMN {col_name} {col_type}"))
                 report["added_columns"].append(col_name)
@@ -106,6 +133,21 @@ def run_phase2a_migrations(engine: Engine, upload_dir: Path) -> Dict[str, Any]:
                 if col_name not in existing_page_cols:
                     conn.execute(text(f"ALTER TABLE document_pages ADD COLUMN {col_name} {col_type}"))
                     report["added_columns"].append(f"document_pages.{col_name}")
+
+        if "document_chunks" in inspector.get_table_names():
+            existing_chunk_cols = {col["name"] for col in inspector.get_columns("document_chunks")}
+            for col_name, col_type in PHASE_2C_CHUNK_COLUMNS.items():
+                if col_name not in existing_chunk_cols:
+                    conn.execute(text(f"ALTER TABLE document_chunks ADD COLUMN {col_name} {col_type}"))
+                    report["added_columns"].append(f"document_chunks.{col_name}")
+            # Backfill page_start/page_end on historical chunks without inventing metadata
+            conn.execute(
+                text(
+                    "UPDATE document_chunks "
+                    "SET page_start = page_number, page_end = page_number "
+                    "WHERE page_start IS NULL OR page_end IS NULL"
+                )
+            )
 
         # Keep raw_char_count synced for legacy rows without overwriting text
         conn.execute(

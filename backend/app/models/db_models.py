@@ -78,6 +78,14 @@ class Document(Base):
     structure_json = Column(Text, nullable=True)
     cleaning_warnings_json = Column(Text, nullable=True)
 
+    # Phase 2C: Chunking & vector indexing summary
+    chunking_strategy = Column(String, nullable=True)
+    chunking_version = Column(String, nullable=True)
+    avg_chunk_tokens = Column(Float, nullable=True)
+    min_chunk_tokens = Column(Integer, nullable=True)
+    max_chunk_tokens = Column(Integer, nullable=True)
+    vector_count = Column(Integer, default=0)
+
     pages = relationship("DocumentPage", back_populates="document", cascade="all, delete-orphan")
     chunks = relationship("DocumentChunk", back_populates="document", cascade="all, delete-orphan")
     images = relationship("DocumentImage", back_populates="document", cascade="all, delete-orphan")
@@ -118,6 +126,19 @@ class DocumentChunk(Base):
     char_count = Column(Integer, default=0)
     word_count = Column(Integer, default=0)
     text_content = Column(Text, nullable=False)
+
+    # Phase 2C: Structure-aware, token-aware metadata & cross-page traceability
+    page_start = Column(Integer, nullable=True)
+    page_end = Column(Integer, nullable=True)
+    source_pages_json = Column(Text, nullable=True)
+    printed_page_labels_json = Column(Text, nullable=True)
+    token_count = Column(Integer, nullable=True)
+    overlap_tokens = Column(Integer, default=0)
+    chapter_title = Column(String, nullable=True)
+    section_title = Column(String, nullable=True)
+    content_type = Column(String, nullable=True)
+    chunking_strategy = Column(String, nullable=True)
+    chunking_version = Column(String, nullable=True)
 
     document = relationship("Document", back_populates="chunks")
 

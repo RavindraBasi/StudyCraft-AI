@@ -87,6 +87,19 @@ class ChunkSchema(BaseModel):
     word_count: int
     text_content: str
 
+    # Phase 2C: Token, structure, content-type, and cross-page metadata
+    page_start: Optional[int] = None
+    page_end: Optional[int] = None
+    source_pages_json: Optional[str] = Field(default=None, exclude=True)
+    printed_page_labels_json: Optional[str] = Field(default=None, exclude=True)
+    token_count: Optional[int] = None
+    overlap_tokens: Optional[int] = 0
+    chapter_title: Optional[str] = None
+    section_title: Optional[str] = None
+    content_type: Optional[str] = None
+    chunking_strategy: Optional[str] = None
+    chunking_version: Optional[str] = None
+
     @computed_field
     @property
     def chunk_id(self) -> str:
@@ -97,6 +110,18 @@ class ChunkSchema(BaseModel):
     def text(self) -> str:
         return self.text_content
 
+    @computed_field
+    @property
+    def source_pages(self) -> List[int]:
+        parsed = _safe_json_list(self.source_pages_json)
+        pages = [int(p) for p in parsed if isinstance(p, (int, float)) or (isinstance(p, str) and p.isdigit())]
+        return sorted(set(pages)) if pages else [self.page_number]
+
+    @computed_field
+    @property
+    def printed_page_labels(self) -> List[str]:
+        return [str(lbl) for lbl in _safe_json_list(self.printed_page_labels_json) if lbl]
+
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
 
@@ -104,6 +129,12 @@ class ChunkingResponseSchema(BaseModel):
     document_id: str
     document_name: str
     total_chunks: int
+    chunking_strategy: Optional[str] = None
+    chunking_version: Optional[str] = None
+    avg_chunk_tokens: Optional[float] = None
+    min_chunk_tokens: Optional[int] = None
+    max_chunk_tokens: Optional[int] = None
+    vector_count: Optional[int] = None
     chunks: List[ChunkSchema]
 
 
@@ -181,6 +212,14 @@ class DocumentSchema(BaseModel):
     processing_version: Optional[str] = None
     processing_duration_ms: Optional[int] = None
     cleaning_warnings_json: Optional[str] = Field(default=None, exclude=True)
+
+    # Phase 2C: Chunking & vector indexing summary
+    chunking_strategy: Optional[str] = None
+    chunking_version: Optional[str] = None
+    avg_chunk_tokens: Optional[float] = None
+    min_chunk_tokens: Optional[int] = None
+    max_chunk_tokens: Optional[int] = None
+    vector_count: int = 0
 
     @computed_field
     @property
@@ -273,12 +312,23 @@ class ErrorResponse(BaseModel):
 class SearchResultChunkSchema(BaseModel):
     chunk_id: str
     document_name: str
+    document_title: Optional[str] = None
     document_id: Optional[str] = None
     page_number: int
+    page_start: Optional[int] = None
+    page_end: Optional[int] = None
+    source_pages: List[int] = []
+    printed_page_labels: List[str] = []
     chunk_index: int
     text: str
     char_count: int
     word_count: int
+    token_count: Optional[int] = None
+    chapter_title: Optional[str] = None
+    section_title: Optional[str] = None
+    content_type: Optional[str] = None
+    chunking_strategy: Optional[str] = None
+    chunking_version: Optional[str] = None
     distance: float
     similarity_score: float
     relevance_percentage: str

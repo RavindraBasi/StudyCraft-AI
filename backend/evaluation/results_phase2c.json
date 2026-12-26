@@ -1,0 +1,247 @@
+{
+  "model": "Xenova/all-MiniLM-L6-v2",
+  "onnx_hard_max_seq_length": 512,
+  "runtime_max_seq_length": 256,
+  "embedding_dimension": 384,
+  "dataset": {
+    "pages": 8,
+    "queries": 8,
+    "note": "Small synthetic labelled textbook fixture; not a production-scale benchmark."
+  },
+  "baseline_char_sentence": {
+    "strategy": "char_sentence",
+    "total_chunks": 8,
+    "avg_tokens": 76.5,
+    "min_tokens": 38,
+    "max_tokens": 122,
+    "token_budget_violations": 0,
+    "empty_chunks": 0,
+    "cross_chapter_violations": 0,
+    "cross_section_violations": 0,
+    "duplicate_overlap_tokens": 0,
+    "duplicate_overlap_pct": 0.0,
+    "definitions_preserved": "4/4",
+    "source_page_traceability_pct": 100.0,
+    "chunking_time_ms": 76.01,
+    "embedding_indexing_time_ms": 486.78,
+    "recall_at_1": 1.0,
+    "recall_at_3": 1.0,
+    "mrr": 1.0,
+    "queries": [
+      {
+        "query": "TCP slow start ssthresh progression",
+        "expected_pages": [
+          1
+        ],
+        "retrieved_pages": [
+          1,
+          2,
+          3
+        ],
+        "reciprocal_rank": 1.0
+      },
+      {
+        "query": "AIMD python pseudocode loss_detected",
+        "expected_pages": [
+          2
+        ],
+        "retrieved_pages": [
+          2,
+          7,
+          8
+        ],
+        "reciprocal_rank": 1.0
+      },
+      {
+        "query": "UDP 8-byte header DNS streaming",
+        "expected_pages": [
+          3
+        ],
+        "retrieved_pages": [
+          3,
+          8,
+          2
+        ],
+        "reciprocal_rank": 1.0
+      },
+      {
+        "query": "BCNF candidate key normal forms anomalies",
+        "expected_pages": [
+          4
+        ],
+        "retrieved_pages": [
+          4,
+          5,
+          7
+        ],
+        "reciprocal_rank": 1.0
+      },
+      {
+        "query": "B-Tree range scan balanced search tree",
+        "expected_pages": [
+          5
+        ],
+        "retrieved_pages": [
+          5,
+          7,
+          8
+        ],
+        "reciprocal_rank": 1.0
+      },
+      {
+        "query": "mean squared error gradient descent update",
+        "expected_pages": [
+          6
+        ],
+        "retrieved_pages": [
+          6,
+          2,
+          5
+        ],
+        "reciprocal_rank": 1.0
+      },
+      {
+        "query": "Shannon entropy information gain decision tree",
+        "expected_pages": [
+          7
+        ],
+        "retrieved_pages": [
+          7,
+          5,
+          2
+        ],
+        "reciprocal_rank": 1.0
+      },
+      {
+        "query": "SHA-256 fixed digest collision resistance",
+        "expected_pages": [
+          8
+        ],
+        "retrieved_pages": [
+          8,
+          2,
+          5
+        ],
+        "reciprocal_rank": 1.0
+      }
+    ]
+  },
+  "new_structure_token_aware": {
+    "strategy": "structure_token_aware",
+    "total_chunks": 8,
+    "avg_tokens": 76.5,
+    "min_tokens": 38,
+    "max_tokens": 138,
+    "token_budget_violations": 0,
+    "empty_chunks": 0,
+    "cross_chapter_violations": 0,
+    "cross_section_violations": 0,
+    "duplicate_overlap_tokens": 0,
+    "duplicate_overlap_pct": 0.0,
+    "definitions_preserved": "4/4",
+    "source_page_traceability_pct": 100.0,
+    "chunking_time_ms": 1.8,
+    "embedding_indexing_time_ms": 150.22,
+    "recall_at_1": 1.0,
+    "recall_at_3": 1.0,
+    "mrr": 1.0,
+    "queries": [
+      {
+        "query": "TCP slow start ssthresh progression",
+        "expected_pages": [
+          1
+        ],
+        "retrieved_pages": [
+          1,
+          2,
+          3
+        ],
+        "reciprocal_rank": 1.0
+      },
+      {
+        "query": "AIMD python pseudocode loss_detected",
+        "expected_pages": [
+          2
+        ],
+        "retrieved_pages": [
+          2,
+          7,
+          1
+        ],
+        "reciprocal_rank": 1.0
+      },
+      {
+        "query": "UDP 8-byte header DNS streaming",
+        "expected_pages": [
+          3
+        ],
+        "retrieved_pages": [
+          3,
+          8,
+          1
+        ],
+        "reciprocal_rank": 1.0
+      },
+      {
+        "query": "BCNF candidate key normal forms anomalies",
+        "expected_pages": [
+          4
+        ],
+        "retrieved_pages": [
+          4,
+          5,
+          7
+        ],
+        "reciprocal_rank": 1.0
+      },
+      {
+        "query": "B-Tree range scan balanced search tree",
+        "expected_pages": [
+          5
+        ],
+        "retrieved_pages": [
+          5,
+          7,
+          8
+        ],
+        "reciprocal_rank": 1.0
+      },
+      {
+        "query": "mean squared error gradient descent update",
+        "expected_pages": [
+          6
+        ],
+        "retrieved_pages": [
+          6,
+          2,
+          1
+        ],
+        "reciprocal_rank": 1.0
+      },
+      {
+        "query": "Shannon entropy information gain decision tree",
+        "expected_pages": [
+          7
+        ],
+        "retrieved_pages": [
+          7,
+          5,
+          2
+        ],
+        "reciprocal_rank": 1.0
+      },
+      {
+        "query": "SHA-256 fixed digest collision resistance",
+        "expected_pages": [
+          8
+        ],
+        "retrieved_pages": [
+          8,
+          2,
+          1
+        ],
+        "reciprocal_rank": 1.0
+      }
+    ]
+  }
+}

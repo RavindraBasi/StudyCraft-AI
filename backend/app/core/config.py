@@ -65,13 +65,23 @@ MAX_FILE_SIZE_MB = _parse_int(os.getenv("MAX_FILE_SIZE_MB", "50"), default=50, m
 ALLOWED_EXTENSIONS = {".pdf"}
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-flash-latest").strip() or "gemini-flash-latest"
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
 GEMINI_FALLBACK_MODELS = _parse_csv(
-    os.getenv("GEMINI_FALLBACK_MODELS", "gemini-3.8-flash"),
-    ["gemini-3.8-flash"],
+    os.getenv("GEMINI_FALLBACK_MODELS", "gemini-3.1-flash-lite,gemini-3.8-flash"),
+    ["gemini-3.1-flash-lite", "gemini-3.8-flash"],
 )
 GEMINI_TIMEOUT_SECONDS = _parse_int(os.getenv("GEMINI_TIMEOUT_SECONDS", "60"), default=60, min_value=5)
 GEMINI_MAX_RETRIES = _parse_int(os.getenv("GEMINI_MAX_RETRIES", "1"), default=1, min_value=0)
+
+# Phase 2C: Token-aware, structure-aware chunking defaults
+# Actual ONNX model hard positional limit is 512 tokens; runtime sequence window is 256 tokens.
+EMBEDDING_MAX_SEQ_LENGTH = _parse_int(os.getenv("EMBEDDING_MAX_SEQ_LENGTH", "256"), default=256, min_value=32)
+CHUNKING_STRATEGY = os.getenv("CHUNKING_STRATEGY", "structure_token_aware").strip() or "structure_token_aware"
+CHUNKING_TARGET_TOKENS = _parse_int(os.getenv("CHUNKING_TARGET_TOKENS", "180"), default=180, min_value=32)
+CHUNKING_MAX_TOKENS = _parse_int(os.getenv("CHUNKING_MAX_TOKENS", "240"), default=240, min_value=32)
+CHUNKING_MIN_TOKENS = _parse_int(os.getenv("CHUNKING_MIN_TOKENS", "24"), default=24, min_value=1)
+CHUNKING_OVERLAP_TOKENS = _parse_int(os.getenv("CHUNKING_OVERLAP_TOKENS", "28"), default=28, min_value=0)
+CHUNKING_VERSION = "phase2c-v1"
 
 
 

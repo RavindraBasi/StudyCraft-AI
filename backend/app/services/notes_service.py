@@ -243,6 +243,14 @@ def generate_exam_notes(
 
     effective_api_key = (api_key or GEMINI_API_KEY or os.getenv("GEMINI_API_KEY", "")).strip()
     if not effective_api_key:
+        # Handle the case where backend/.env was created or updated after server startup
+        # (never overrides an explicitly set process env var, including empty string in tests).
+        from dotenv import load_dotenv
+        from app.core.config import BASE_DIR
+        if "GEMINI_API_KEY" not in os.environ:
+            load_dotenv(BASE_DIR / ".env", override=False)
+            effective_api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not effective_api_key:
         raise GeminiServiceError(
             "Gemini API Key is missing. Please set GEMINI_API_KEY in backend/.env or provide it in the API Key settings.",
             status_code=503,
@@ -354,8 +362,14 @@ def generate_exam_notes(
             status_code=404,
         )
 
-    # Extract unique source pages & document names
-    source_pages = sorted(list({c["page_number"] for c in retrieved_chunks}))
+    # Extract unique source pages (including all pages from cross-page chunks) & document names
+    source_pages = sorted(
+        list({
+            p
+            for c in retrieved_chunks
+            for p in (c.get("source_pages") or [c["page_number"]])
+        })
+    )
     doc_names = sorted(list({c["document_name"] for c in retrieved_chunks}))
     primary_doc_name = doc_names[0] if doc_names else "Textbook"
 

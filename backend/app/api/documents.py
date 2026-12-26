@@ -50,7 +50,9 @@ from app.services.pdf_service import (
 from app.services.text_cleaning_service import PROCESSING_VERSION, clean_document_pages
 from app.services.vector_service import (
     delete_document_vectors,
+    get_document_vector_count,
     index_chunks,
+    replace_document_vectors,
     search_similar_chunks,
 )
 
@@ -129,6 +131,7 @@ def _run_text_and_structure_pipeline(
         merged_pages.append(merged)
         chunking_pages.append({
             "page_number": pnum,
+            "printed_page_label": p.get("printed_page_label"),
             "text_content": use_text,
             "is_empty": bool(p.get("is_empty")),
         })
@@ -138,10 +141,12 @@ def _run_text_and_structure_pipeline(
     struct_ms = (time.perf_counter() - t1) * 1000
 
     page_ctx = structure.get("page_context", {})
-    for mp in merged_pages:
+    for mp, cp in zip(merged_pages, chunking_pages):
         ctx = page_ctx.get(mp["page_number"], {})
         mp["chapter_title"] = ctx.get("chapter_title")
         mp["section_title"] = ctx.get("section_title")
+        cp["chapter_title"] = ctx.get("chapter_title")
+        cp["section_title"] = ctx.get("section_title")
 
     return {
         "pages": merged_pages,
@@ -157,6 +162,48 @@ def _run_text_and_structure_pipeline(
         "structure_duration_ms": round(struct_ms, 2),
         "processing_version": PROCESSING_VERSION,
     }
+
+
+def _build_chunk_record(doc_id: str, c: dict) -> DocumentChunk:
+    src_pages = c.get("source_pages") or [c["page_number"]]
+    printed_labels = c.get("printed_page_labels") or []
+    return DocumentChunk(
+        id=c["chunk_id"],
+        document_id=doc_id,
+        document_name=c["document_name"],
+        page_number=c["page_number"],
+        chunk_index=c["chunk_index"],
+        char_count=c["char_count"],
+        word_count=c["word_count"],
+        text_content=c["text"],
+        page_start=c.get("page_start", c["page_number"]),
+        page_end=c.get("page_end", c["page_number"]),
+        source_pages_json=json.dumps(src_pages),
+        printed_page_labels_json=json.dumps(printed_labels, ensure_ascii=False),
+        token_count=c.get("token_count"),
+        overlap_tokens=int(c.get("overlap_tokens") or 0),
+        chapter_title=c.get("chapter_title"),
+        section_title=c.get("section_title"),
+        content_type=c.get("content_type"),
+        chunking_strategy=c.get("chunking_strategy"),
+        chunking_version=c.get("chunking_version"),
+    )
+
+
+def _apply_chunk_stats(doc: Document, chunks_data: List[dict], vector_count: int) -> None:
+    doc.vector_count = int(vector_count)
+    if not chunks_data:
+        doc.avg_chunk_tokens = None
+        doc.min_chunk_tokens = None
+        doc.max_chunk_tokens = None
+        return
+    tok_counts = [int(c["token_count"]) for c in chunks_data if c.get("token_count") is not None]
+    if tok_counts:
+        doc.avg_chunk_tokens = round(sum(tok_counts) / len(tok_counts), 1)
+        doc.min_chunk_tokens = min(tok_counts)
+        doc.max_chunk_tokens = max(tok_counts)
+    doc.chunking_strategy = chunks_data[0].get("chunking_strategy")
+    doc.chunking_version = chunks_data[0].get("chunking_version")
 
 
 def _apply_phase2b_summary(doc: Document, pipeline: Dict, total_duration_ms: int) -> None:
@@ -233,6 +280,12 @@ def _build_duplicate_response(existing_doc: Document) -> dict:
         "processing_duration_ms": existing_doc.processing_duration_ms,
         "cleaning_warnings_json": existing_doc.cleaning_warnings_json,
         "structure_json": existing_doc.structure_json,
+        "chunking_strategy": existing_doc.chunking_strategy,
+        "chunking_version": existing_doc.chunking_version,
+        "avg_chunk_tokens": existing_doc.avg_chunk_tokens,
+        "min_chunk_tokens": existing_doc.min_chunk_tokens,
+        "max_chunk_tokens": existing_doc.max_chunk_tokens,
+        "vector_count": existing_doc.vector_count or 0,
         "pages": list(existing_doc.pages or []),
         "images": list(existing_doc.images or []),
         "is_duplicate": True,
@@ -286,7 +339,8 @@ def _gather_images_for_results(
     for r in results:
         d_id = r.get("document_id") or fallback_doc_id
         if d_id:
-            matched_pages_by_doc.setdefault(d_id, set()).add(r["page_number"])
+            src_pages = r.get("source_pages") or [r["page_number"]]
+            matched_pages_by_doc.setdefault(d_id, set()).update(src_pages)
 
     textbook_images: List[dict] = []
     for d_id, pages in matched_pages_by_doc.items():
@@ -493,22 +547,12 @@ async def upload_pdf(
             doc_id=reserved_doc_id,
             target_chunk_size=500,
             chunk_overlap=60,
+            document_title=doc_record.display_title,
         )
 
         for c in chunks_data:
             c["document_id"] = reserved_doc_id
-            db.add(
-                DocumentChunk(
-                    id=c["chunk_id"],
-                    document_id=reserved_doc_id,
-                    document_name=c["document_name"],
-                    page_number=c["page_number"],
-                    chunk_index=c["chunk_index"],
-                    char_count=c["char_count"],
-                    word_count=c["word_count"],
-                    text_content=c["text"],
-                )
-            )
+            db.add(_build_chunk_record(reserved_doc_id, c))
 
         # 8. Index vectors in ChromaDB; document becomes 'ready' ONLY after successful indexing
         doc_record.status = "indexing"
@@ -516,8 +560,10 @@ async def upload_pdf(
         doc_record.indexing_status = "indexing"
         db.commit()
 
+        verified_vectors = 0
         try:
-            index_chunks(chunks_data)
+            index_chunks(chunks_data, validate_tokens=True)
+            verified_vectors = get_document_vector_count(reserved_doc_id)
             doc_record.indexing_status = "indexed"
             doc_record.status = "ready"
             doc_record.processing_stage = "ready"
@@ -544,6 +590,7 @@ async def upload_pdf(
             extracted_images_count,
             chunk_count=len(chunks_data),
         )
+        _apply_chunk_stats(doc_record, chunks_data, vector_count=verified_vectors)
         _apply_phase2b_summary(doc_record, pipeline, int((time.perf_counter() - total_t0) * 1000))
         db.commit()
         db.refresh(doc_record)
@@ -689,13 +736,14 @@ def extract_document_text_endpoint(doc_id: str, db: Session = Depends(get_db)):
 
         all_empty = all(p["is_empty"] for p in enriched_pages)
         chunk_count = 0
-
-        try:
-            delete_document_vectors(doc.id)
-        except Exception:
-            logger.exception("Failed to clear old vectors during re-extract for doc_id=%s", doc.id)
+        verified_vectors = 0
+        chunks_data: List[dict] = []
 
         if all_empty:
+            try:
+                delete_document_vectors(doc.id)
+            except Exception:
+                logger.exception("Failed to clear old vectors during re-extract for doc_id=%s", doc.id)
             doc.status = "empty"
             doc.processing_stage = "empty"
             doc.indexing_status = "not_applicable"
@@ -710,44 +758,31 @@ def extract_document_text_endpoint(doc_id: str, db: Session = Depends(get_db)):
                 doc_id=doc.id,
                 target_chunk_size=500,
                 chunk_overlap=60,
+                document_title=doc.display_title,
             )
             chunk_count = len(chunks_data)
             for c in chunks_data:
                 c["document_id"] = doc.id
-                db.add(
-                    DocumentChunk(
-                        id=c["chunk_id"],
-                        document_id=doc.id,
-                        document_name=c["document_name"],
-                        page_number=c["page_number"],
-                        chunk_index=c["chunk_index"],
-                        char_count=c["char_count"],
-                        word_count=c["word_count"],
-                        text_content=c["text"],
-                    )
-                )
+                db.add(_build_chunk_record(doc.id, c))
             try:
-                index_chunks(chunks_data)
+                # Staged re-indexing: old valid vectors stay intact until new vectors are verified
+                rep = replace_document_vectors(doc.id, chunks_data, validate_tokens=True)
+                verified_vectors = rep["verified_total"]
                 doc.status = "ready"
                 doc.processing_stage = "ready"
                 doc.indexing_status = "indexed"
                 doc.error_message = None
                 doc.last_processed_at = _utcnow()
             except Exception:
-                logger.exception("Chroma indexing failed during re-extract for doc_id=%s", doc.id)
-                try:
-                    delete_document_vectors(doc.id)
-                except Exception:
-                    pass
-                doc.status = "failed"
-                doc.processing_stage = "failed"
-                doc.indexing_status = "failed"
-                doc.error_message = (
-                    "Text extraction succeeded, but search indexing failed. "
-                    "Please retry processing this document."
+                logger.exception("Staged Chroma re-indexing failed during re-extract for doc_id=%s", doc.id)
+                db.rollback()
+                raise HTTPException(
+                    status_code=500,
+                    detail="Search re-indexing failed. Previous searchable content was preserved.",
                 )
 
         quality = _apply_quality_stats(doc, enriched_pages, len(db_images), chunk_count=chunk_count)
+        _apply_chunk_stats(doc, chunks_data, vector_count=verified_vectors)
         _apply_phase2b_summary(doc, pipeline, int((time.perf_counter() - total_t0) * 1000))
         db.commit()
         db.refresh(doc)
@@ -805,16 +840,31 @@ def chunk_document_endpoint(
     doc_id: str,
     target_chunk_size: int = Query(500, ge=100, le=5000),
     chunk_overlap: int = Query(50, ge=0, le=1000),
+    strategy: Optional[str] = Query(None, pattern="^(structure_token_aware|char_sentence)$"),
+    target_tokens: Optional[int] = Query(None, ge=32, le=254),
+    max_tokens: Optional[int] = Query(None, ge=32, le=256),
+    overlap_tokens: Optional[int] = Query(None, ge=0, le=80),
     db: Session = Depends(get_db),
 ):
     """
-    Re-split extracted PDF text (using cleaned text when available) into sentence-aware
-    chunks and refresh ChromaDB vectors.
+    Re-segment extracted PDF text (using cleaned text and detected structure when
+    available) and safely refresh ChromaDB vectors using staged verification.
     """
+    from app.core.config import (
+        CHUNKING_MAX_TOKENS,
+        CHUNKING_OVERLAP_TOKENS,
+        CHUNKING_STRATEGY,
+        CHUNKING_TARGET_TOKENS,
+    )
+
     doc = db.query(Document).filter(Document.id == doc_id).first()
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found.")
 
+    eff_strategy = strategy or CHUNKING_STRATEGY
+    eff_target_tok = target_tokens if target_tokens is not None else CHUNKING_TARGET_TOKENS
+    eff_max_tok = max_tokens if max_tokens is not None else CHUNKING_MAX_TOKENS
+    eff_overlap_tok = overlap_tokens if overlap_tokens is not None else CHUNKING_OVERLAP_TOKENS
     safe_overlap = min(chunk_overlap, max(0, target_chunk_size - 1))
 
     pages = (
@@ -833,9 +883,12 @@ def chunk_document_endpoint(
         pages_data = [
             {
                 "page_number": p.page_number,
+                "printed_page_label": p.printed_page_label,
                 "text_content": (p.cleaned_text if p.cleaned_text and p.cleaned_text.strip() else p.text_content),
                 "is_empty": p.is_empty,
                 "char_count": p.char_count,
+                "chapter_title": p.chapter_title,
+                "section_title": p.section_title,
             }
             for p in pages
         ]
@@ -846,70 +899,71 @@ def chunk_document_endpoint(
         doc_id=doc.id,
         target_chunk_size=target_chunk_size,
         chunk_overlap=safe_overlap,
+        strategy=eff_strategy,
+        target_tokens=eff_target_tok,
+        max_tokens=eff_max_tok,
+        overlap_tokens=eff_overlap_tok,
+        document_title=doc.display_title,
     )
 
-    db.query(DocumentChunk).filter(DocumentChunk.document_id == doc.id).delete()
-
-    db_chunks = []
     for c in chunks_data:
         c["document_id"] = doc.id
-        chunk_rec = DocumentChunk(
-            id=c["chunk_id"],
-            document_id=doc.id,
-            document_name=c["document_name"],
-            page_number=c["page_number"],
-            chunk_index=c["chunk_index"],
-            char_count=c["char_count"],
-            word_count=c["word_count"],
-            text_content=c["text"],
-        )
-        db.add(chunk_rec)
-        db_chunks.append(chunk_rec)
 
-    doc.chunk_count = len(db_chunks)
+    verified_vectors = 0
     if all(p.get("is_empty") for p in pages_data):
-        doc.status = "empty"
-        doc.processing_stage = "empty"
-        doc.indexing_status = "not_applicable"
-        doc.last_processed_at = _utcnow()
         try:
             delete_document_vectors(doc.id)
         except Exception:
             logger.warning("Failed to clear vectors for empty doc_id=%s", doc.id)
+        doc.status = "empty"
+        doc.processing_stage = "empty"
+        doc.indexing_status = "not_applicable"
+        doc.last_processed_at = _utcnow()
     else:
+        # Staged vector swap FIRST so failure leaves previous DB chunks & vectors intact
         try:
-            delete_document_vectors(doc.id)
-            if chunks_data:
-                index_chunks(chunks_data)
-            doc.status = "ready"
-            doc.processing_stage = "ready"
-            doc.indexing_status = "indexed"
-            doc.error_message = None
-            doc.last_processed_at = _utcnow()
+            rep = replace_document_vectors(doc.id, chunks_data, validate_tokens=True)
+            verified_vectors = rep["verified_total"]
         except Exception:
-            logger.exception("ChromaDB re-indexing failed for doc_id=%s", doc.id)
-            try:
-                delete_document_vectors(doc.id)
-            except Exception:
-                pass
-            doc.status = "failed"
-            doc.processing_stage = "failed"
-            doc.indexing_status = "failed"
-            doc.error_message = "Chunking completed, but search indexing failed. Please retry."
+            logger.exception("Staged ChromaDB re-indexing failed for doc_id=%s", doc.id)
+            raise HTTPException(
+                status_code=500,
+                detail="Re-indexing failed. Previous chunks and searchable vectors were preserved.",
+            )
+        doc.status = "ready"
+        doc.processing_stage = "ready"
+        doc.indexing_status = "indexed"
+        doc.error_message = None
+        doc.last_processed_at = _utcnow()
 
+    db.query(DocumentChunk).filter(DocumentChunk.document_id == doc.id).delete()
+    db_chunks = []
+    for c in chunks_data:
+        chunk_rec = _build_chunk_record(doc.id, c)
+        db.add(chunk_rec)
+        db_chunks.append(chunk_rec)
+
+    doc.chunk_count = len(db_chunks)
+    _apply_chunk_stats(doc, chunks_data, vector_count=verified_vectors)
     db.commit()
 
     return {
         "document_id": doc.id,
         "document_name": doc.filename,
         "total_chunks": len(db_chunks),
+        "chunking_strategy": doc.chunking_strategy,
+        "chunking_version": doc.chunking_version,
+        "avg_chunk_tokens": doc.avg_chunk_tokens,
+        "min_chunk_tokens": doc.min_chunk_tokens,
+        "max_chunk_tokens": doc.max_chunk_tokens,
+        "vector_count": doc.vector_count,
         "chunks": db_chunks,
     }
 
 
 @router.get("/{doc_id}/chunks", response_model=ChunkingResponseSchema)
 def get_document_chunks(doc_id: str, db: Session = Depends(get_db)):
-    """Retrieve all stored semantic chunks for a given document."""
+    """Retrieve all stored semantic chunks with token, structure, and strategy stats."""
     doc = db.query(Document).filter(Document.id == doc_id).first()
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found.")
@@ -924,6 +978,12 @@ def get_document_chunks(doc_id: str, db: Session = Depends(get_db)):
         "document_id": doc.id,
         "document_name": doc.filename,
         "total_chunks": len(chunks),
+        "chunking_strategy": doc.chunking_strategy,
+        "chunking_version": doc.chunking_version,
+        "avg_chunk_tokens": doc.avg_chunk_tokens,
+        "min_chunk_tokens": doc.min_chunk_tokens,
+        "max_chunk_tokens": doc.max_chunk_tokens,
+        "vector_count": doc.vector_count,
         "chunks": chunks,
     }
 
