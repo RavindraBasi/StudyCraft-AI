@@ -1,3 +1,4 @@
+import html
 import io
 import json
 import logging
@@ -155,6 +156,17 @@ def extract_images_from_pdf(
         return extracted_images
 
 
+def _is_safe_external_url(url: Optional[str]) -> bool:
+    if not url or not isinstance(url, str):
+        return False
+    parsed = urllib.parse.urlparse(url.strip())
+    return parsed.scheme in ("https", "http") and bool(parsed.netloc)
+
+
+def _strip_html_plain(raw: str) -> str:
+    return html.unescape(re.sub(r"<[^>]+>", "", raw or "")).strip()
+
+
 def fetch_web_educational_images(query: str, limit: int = 8) -> List[Dict[str, Any]]:
     """
     Queries authoritative Wikimedia Commons / Wikipedia API for high-resolution
@@ -194,7 +206,7 @@ def fetch_web_educational_images(query: str, limit: int = 8) -> List[Dict[str, A
                 img_url = (orig_info.get("source") if orig_info else None) or (thumb_info.get("source") if thumb_info else None)
                 thumb_url = (thumb_info.get("source") if thumb_info else None) or img_url
 
-                if not img_url:
+                if not img_url or not _is_safe_external_url(img_url):
                     continue
 
                 if img_url in seen_urls:
@@ -221,7 +233,10 @@ def fetch_web_educational_images(query: str, limit: int = 8) -> List[Dict[str, A
                     "source_name": "Wikipedia / Wikimedia Commons",
                     "description": desc_text or f"Academic concept visual for {title}",
                     "width": thumb_info.get("width", 800) if thumb_info else 800,
-                    "height": thumb_info.get("height", 600) if thumb_info else 600
+                    "height": thumb_info.get("height", 600) if thumb_info else 600,
+                    "author": None,
+                    "license": None,
+                    "is_external": True,
                 })
 
                 if len(images_found) >= limit:
@@ -259,28 +274,37 @@ def fetch_web_educational_images(query: str, limit: int = 8) -> List[Dict[str, A
                     img_url = info0.get("url")
                     thumb_url = info0.get("thumburl") or img_url
 
-                    if not img_url or img_url in seen_urls:
+                    if not img_url or not _is_safe_external_url(img_url) or img_url in seen_urls:
                         continue
 
                     seen_urls.add(img_url)
 
                     extmeta = info0.get("extmetadata", {})
                     obj_desc = extmeta.get("ObjectName", {}).get("value") or extmeta.get("ImageDescription", {}).get("value") or ""
-                    # Strip html from description
-                    clean_desc = re.sub(r'<[^>]+>', '', obj_desc).strip()
+                    clean_desc = _strip_html_plain(obj_desc)
                     if clean_desc and len(clean_desc) > 150:
                         clean_desc = clean_desc[:147] + "..."
+                    artist_raw = extmeta.get("Artist", {}).get("value") or ""
+                    author = _strip_html_plain(artist_raw)[:120] or None
+                    lic_raw = extmeta.get("LicenseShortName", {}).get("value") or ""
+                    license_name = _strip_html_plain(lic_raw)[:80] or None
+                    src_page = info0.get("descriptionurl")
+                    if not _is_safe_external_url(src_page):
+                        src_page = "https://commons.wikimedia.org"
 
                     images_found.append({
                         "id": str(uuid.uuid4()),
                         "title": title[:80],
                         "image_url": img_url,
-                        "thumbnail_url": thumb_url,
-                        "source_url": info0.get("descriptionurl") or "https://commons.wikimedia.org",
+                        "thumbnail_url": thumb_url if _is_safe_external_url(thumb_url) else img_url,
+                        "source_url": src_page,
                         "source_name": "Wikimedia Commons",
                         "description": clean_desc or f"Educational diagram for {clean_query}",
                         "width": info0.get("thumbwidth", 800) or 800,
-                        "height": info0.get("thumbheight", 600) or 600
+                        "height": info0.get("thumbheight", 600) or 600,
+                        "author": author,
+                        "license": license_name,
+                        "is_external": True,
                     })
 
                     if len(images_found) >= limit:
@@ -328,7 +352,22 @@ def get_document_images_from_db(
                 "height": img.height,
                 "format": img.format,
                 "size_bytes": img.size_bytes,
-                "caption": img.caption
+                "caption": img.caption,
+                "figure_number": img.figure_number,
+                "original_caption": img.original_caption,
+                "printed_page_label": img.printed_page_label,
+                "chapter_title": img.chapter_title,
+                "section_title": img.section_title,
+                "visual_type": img.visual_type,
+                "classification_method": img.classification_method,
+                "extraction_method": img.extraction_method,
+                "content_hash": img.content_hash,
+                "surrounding_text": img.surrounding_text,
+                "caption_association_method": img.caption_association_method,
+                "caption_confidence": img.caption_confidence,
+                "processing_version": img.processing_version,
+                "indexing_status": img.indexing_status,
+                "duplicate_of": img.duplicate_of,
             })
         return result
     finally:

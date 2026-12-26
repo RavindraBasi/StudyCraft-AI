@@ -1,0 +1,154 @@
+{
+  "corpus": {
+    "type": "synthetic_3_domain_academic_pdfs",
+    "labelled_academic_figures": 30,
+    "expected_duplicates": 3,
+    "decorative_non_logo_inserted": 10,
+    "repeated_logo_pages": 33,
+    "total_queries": 30,
+    "answerable_queries": 25,
+    "no_relevant_queries": 5
+  },
+  "extraction": {
+    "duration_ms": 521.13,
+    "extracted_total": 33,
+    "raster_extracted": 18,
+    "vector_extracted": 15,
+    "main_figures_recalled": 30,
+    "main_figure_recall": 1.0,
+    "raster_recall": 1.0,
+    "vector_recall": 1.0,
+    "caption_association_accuracy": 1.0,
+    "figure_number_accuracy": 1.0,
+    "exact_duplicates_detected": 16,
+    "duplicate_precision": 1.0,
+    "duplicate_recall": 1.0,
+    "figure_to_chunk_accuracy": 1.0,
+    "filtered_total": 43,
+    "filtered_reasons": {
+      "repeated_logo_or_watermark": 33,
+      "tiny_decorative_image": 5,
+      "blank_image": 5
+    }
+  },
+  "indexing": {
+    "duration_ms": 1916.11,
+    "indexed_count": 33,
+    "total_image_bytes": 110816,
+    "avg_bytes_per_figure": 3358.1,
+    "embedding_basis": "figure_text_metadata_only"
+  },
+  "retrieval_comparison": [
+    {
+      "method": "page_based",
+      "precision_at_1": 0.08,
+      "recall_at_5": 0.2,
+      "mrr": 0.1213,
+      "no_relevant_rejection_rate": 0.0,
+      "no_relevant_rejected": 0,
+      "no_relevant_total": 5,
+      "median_latency_ms": 0.06,
+      "p95_latency_ms": 0.12
+    },
+    {
+      "method": "keyword",
+      "precision_at_1": 0.64,
+      "recall_at_5": 0.68,
+      "mrr": 0.6533,
+      "no_relevant_rejection_rate": 0.8,
+      "no_relevant_rejected": 4,
+      "no_relevant_total": 5,
+      "median_latency_ms": 1.29,
+      "p95_latency_ms": 1.74
+    },
+    {
+      "method": "semantic",
+      "precision_at_1": 0.72,
+      "recall_at_5": 0.72,
+      "mrr": 0.72,
+      "no_relevant_rejection_rate": 1.0,
+      "no_relevant_rejected": 5,
+      "no_relevant_total": 5,
+      "median_latency_ms": 37.21,
+      "p95_latency_ms": 58.76
+    },
+    {
+      "method": "combined",
+      "precision_at_1": 0.72,
+      "recall_at_5": 0.76,
+      "mrr": 0.74,
+      "no_relevant_rejection_rate": 0.8,
+      "no_relevant_rejected": 4,
+      "no_relevant_total": 5,
+      "median_latency_ms": 37.05,
+      "p95_latency_ms": 39.93
+    }
+  ],
+  "live_multimodal_smoke": [
+    {
+      "topic": "Network Topology",
+      "status": "ok",
+      "model_used": "gemini-3.5-flash-lite",
+      "duration_ms": 7854.99,
+      "token_usage": {
+        "input_tokens": 1354,
+        "output_tokens": 709,
+        "total_tokens": 2063,
+        "source": "provider_reported"
+      },
+      "chars": 3204
+    },
+    {
+      "topic": "Flowchart",
+      "status": "ok",
+      "model_used": "gemini-3.5-flash-lite",
+      "duration_ms": 4018.71,
+      "token_usage": {
+        "input_tokens": 1338,
+        "output_tokens": 539,
+        "total_tokens": 1877,
+        "source": "provider_reported"
+      },
+      "chars": 2479
+    },
+    {
+      "topic": "Operating System",
+      "status": "ok",
+      "model_used": "gemini-3.5-flash-lite",
+      "duration_ms": 8076.77,
+      "token_usage": {
+        "input_tokens": 1344,
+        "output_tokens": 549,
+        "total_tokens": 1893,
+        "source": "provider_reported"
+      },
+      "chars": 2505
+    },
+    {
+      "topic": "ML Graph",
+      "status": "ok",
+      "model_used": "gemini-3.5-flash-lite",
+      "duration_ms": 7271.63,
+      "token_usage": {
+        "input_tokens": 1346,
+        "output_tokens": 796,
+        "total_tokens": 2142,
+        "source": "provider_reported"
+      },
+      "chars": 3518
+    },
+    {
+      "topic": "Math Illustration",
+      "status": "ok",
+      "model_used": "gemini-3.5-flash-lite",
+      "duration_ms": 4946.65,
+      "token_usage": {
+        "input_tokens": 1348,
+        "output_tokens": 667,
+        "total_tokens": 2015,
+        "source": "provider_reported"
+      },
+      "chars": 3021
+    }
+  ]
+}

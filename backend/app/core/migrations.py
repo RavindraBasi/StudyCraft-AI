@@ -92,6 +92,27 @@ PHASE_2C_CHUNK_COLUMNS: Dict[str, str] = {
     "chunking_version": "TEXT",
 }
 
+PHASE_6_IMAGE_COLUMNS: Dict[str, str] = {
+    "figure_number": "TEXT",
+    "original_caption": "TEXT",
+    "printed_page_label": "TEXT",
+    "chapter_title": "TEXT",
+    "section_title": "TEXT",
+    "visual_type": "TEXT",
+    "classification_method": "TEXT",
+    "extraction_method": "TEXT",
+    "bounding_box_json": "TEXT",
+    "caption_bbox_json": "TEXT",
+    "page_dimensions_json": "TEXT",
+    "content_hash": "VARCHAR(64)",
+    "surrounding_text": "TEXT",
+    "caption_association_method": "TEXT",
+    "caption_confidence": "FLOAT",
+    "processing_version": "TEXT",
+    "indexing_status": "TEXT DEFAULT 'pending'",
+    "duplicate_of": "TEXT",
+}
+
 _ACTIVE_STATUS_SQL = ", ".join(f"'{s}'" for s in ACTIVE_DOCUMENT_STATUSES)
 
 
@@ -146,6 +167,26 @@ def run_phase2a_migrations(engine: Engine, upload_dir: Path) -> Dict[str, Any]:
                     "UPDATE document_chunks "
                     "SET page_start = page_number, page_end = page_number "
                     "WHERE page_start IS NULL OR page_end IS NULL"
+                )
+            )
+
+        if "document_images" in inspector.get_table_names():
+            existing_img_cols = {col["name"] for col in inspector.get_columns("document_images")}
+            for col_name, col_type in PHASE_6_IMAGE_COLUMNS.items():
+                if col_name not in existing_img_cols:
+                    conn.execute(text(f"ALTER TABLE document_images ADD COLUMN {col_name} {col_type}"))
+                    report["added_columns"].append(f"document_images.{col_name}")
+            # Preserve existing captions as original_caption without reprocessing PDFs
+            conn.execute(
+                text(
+                    "UPDATE document_images "
+                    "SET original_caption = caption "
+                    "WHERE original_caption IS NULL AND caption IS NOT NULL AND caption != ''"
+                )
+            )
+            conn.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS ix_document_images_content_hash ON document_images (content_hash)"
                 )
             )
 

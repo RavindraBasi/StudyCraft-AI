@@ -15,7 +15,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-import fitz  # PyMuPDF
+import pymupdf
 
 from app.core.config import UPLOAD_DIR
 
@@ -50,7 +50,7 @@ def _normalize_search_snippet(text: str) -> str:
     return cleaned
 
 
-def _rect_to_dict(rect: fitz.Rect) -> Dict[str, float]:
+def _rect_to_dict(rect: pymupdf.Rect) -> Dict[str, float]:
     return {
         "x0": round(float(rect.x0), 2),
         "y0": round(float(rect.y0), 2),
@@ -91,7 +91,7 @@ def locate_evidence_on_pdf_page(
 
     doc = None
     try:
-        doc = fitz.open(str(pdf_path))
+        doc = pymupdf.open(str(pdf_path))
         total_pages = len(doc)
         if page_number < 1 or page_number > total_pages:
             return {
@@ -113,7 +113,7 @@ def locate_evidence_on_pdf_page(
             "rotation": int(page.rotation or 0),
         }
 
-        flags = fitz.TEXT_DEHYPHENATE | fitz.TEXT_PRESERVE_WHITESPACE
+        flags = pymupdf.TEXT_DEHYPHENATE | pymupdf.TEXT_PRESERVE_WHITESPACE
 
         # 1. Exact full-snippet search (clipped to sane query length for PyMuPDF)
         full_probe = norm_snippet[:240]

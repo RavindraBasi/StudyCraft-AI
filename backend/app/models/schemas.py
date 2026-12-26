@@ -151,6 +151,25 @@ class DocumentImageSchema(BaseModel):
     format: str = "png"
     size_bytes: int = 0
     caption: Optional[str] = None
+    # Phase 6: Figure intelligence metadata
+    figure_number: Optional[str] = None
+    original_caption: Optional[str] = None
+    printed_page_label: Optional[str] = None
+    chapter_title: Optional[str] = None
+    section_title: Optional[str] = None
+    visual_type: Optional[str] = None
+    classification_method: Optional[str] = None
+    extraction_method: Optional[str] = None
+    content_hash: Optional[str] = None
+    caption_association_method: Optional[str] = None
+    caption_confidence: Optional[float] = None
+    processing_version: Optional[str] = None
+    indexing_status: Optional[str] = None
+    duplicate_of: Optional[str] = None
+    retrieval_method: Optional[str] = None
+    rrf_score: Optional[float] = None
+    semantic_similarity: Optional[float] = None
+    keyword_score: Optional[float] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -165,6 +184,23 @@ class WebImageSchema(BaseModel):
     description: Optional[str] = None
     width: int = 0
     height: int = 0
+    author: Optional[str] = None
+    license: Optional[str] = None
+    is_external: bool = True
+
+
+class ExplainFigureRequestSchema(BaseModel):
+    question: str = Field(
+        default="Explain this diagram clearly for exam preparation.",
+        min_length=1,
+        max_length=500,
+    )
+    api_key: Optional[str] = None
+    use_cache: bool = True
+    consent_external_transfer: bool = Field(
+        default=False,
+        description="Explicit user consent to send this single textbook figure to Gemini.",
+    )
 
 
 class WebImageSearchResponseSchema(BaseModel):

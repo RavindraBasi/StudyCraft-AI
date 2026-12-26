@@ -35,8 +35,10 @@ from app.models.schemas import (
 )
 from app.services.chunking_service import chunk_document_pages
 from app.services.document_structure_service import detect_document_structure
+from app.services.figure_intelligence_service import extract_figures_with_intelligence
 from app.services.hybrid_retrieval_service import RetrievalServiceError, retrieve_chunks
 from app.services.image_service import extract_images_from_pdf, get_document_images_from_db
+from app.services.visual_retrieval_service import index_document_figures
 from app.services.metadata_service import (
     clean_display_title_from_filename,
     compute_extraction_quality,
@@ -97,6 +99,40 @@ def _acquire_hash_lock(content_hash: str):
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _build_image_record(doc_id: str, img: dict) -> DocumentImage:
+    return DocumentImage(
+        id=img["id"],
+        document_id=doc_id,
+        page_number=img["page_number"],
+        image_index=img["image_index"],
+        image_type=img["image_type"],
+        file_path=img["file_path"],
+        width=img["width"],
+        height=img["height"],
+        format=img["format"],
+        size_bytes=img["size_bytes"],
+        caption=img.get("caption"),
+        figure_number=img.get("figure_number"),
+        original_caption=img.get("original_caption"),
+        printed_page_label=img.get("printed_page_label"),
+        chapter_title=img.get("chapter_title"),
+        section_title=img.get("section_title"),
+        visual_type=img.get("visual_type"),
+        classification_method=img.get("classification_method"),
+        extraction_method=img.get("extraction_method"),
+        bounding_box_json=img.get("bounding_box_json"),
+        caption_bbox_json=img.get("caption_bbox_json"),
+        page_dimensions_json=img.get("page_dimensions_json"),
+        content_hash=img.get("content_hash"),
+        surrounding_text=img.get("surrounding_text"),
+        caption_association_method=img.get("caption_association_method"),
+        caption_confidence=img.get("caption_confidence"),
+        processing_version=img.get("processing_version"),
+        indexing_status=img.get("indexing_status", "pending"),
+        duplicate_of=img.get("duplicate_of"),
+    )
 
 
 def _summarize_extraction_method(pages_data: List[dict]) -> str:
@@ -503,27 +539,24 @@ async def upload_pdf(
                 )
             )
 
-        # Extract embedded figures/diagrams
+        # Extract embedded & vector textbook figures with Phase 6 intelligence
         extracted_images_count = 0
+        extracted_figs_data: List[dict] = []
         try:
-            images_data = extract_images_from_pdf(saved_path, reserved_doc_id, enriched_pages)
-            for img in images_data:
-                db.add(
-                    DocumentImage(
-                        id=img["id"],
-                        document_id=reserved_doc_id,
-                        page_number=img["page_number"],
-                        image_index=img["image_index"],
-                        image_type=img["image_type"],
-                        file_path=img["file_path"],
-                        width=img["width"],
-                        height=img["height"],
-                        format=img["format"],
-                        size_bytes=img["size_bytes"],
-                        caption=img["caption"],
-                    )
-                )
-            extracted_images_count = len(images_data)
+            fig_res = extract_figures_with_intelligence(saved_path, reserved_doc_id, enriched_pages)
+            extracted_figs_data = fig_res["figures"]
+            if extracted_figs_data:
+                try:
+                    index_document_figures(reserved_doc_id, extracted_figs_data)
+                    for img in extracted_figs_data:
+                        img["indexing_status"] = "indexed"
+                except Exception:
+                    for img in extracted_figs_data:
+                        img["indexing_status"] = "failed"
+                    logger.warning("Figure vector indexing failed during upload for doc_id=%s", reserved_doc_id)
+            for img in extracted_figs_data:
+                db.add(_build_image_record(reserved_doc_id, img))
+            extracted_images_count = len(extracted_figs_data)
         except Exception:
             logger.exception("Image extraction failed during upload for doc_id=%s", reserved_doc_id)
 
@@ -726,21 +759,17 @@ def extract_document_text_endpoint(doc_id: str, db: Session = Depends(get_db)):
 
         db_images = []
         try:
-            images_data = extract_images_from_pdf(saved_path, doc.id, enriched_pages)
-            for img in images_data:
-                img_rec = DocumentImage(
-                    id=img["id"],
-                    document_id=doc.id,
-                    page_number=img["page_number"],
-                    image_index=img["image_index"],
-                    image_type=img["image_type"],
-                    file_path=img["file_path"],
-                    width=img["width"],
-                    height=img["height"],
-                    format=img["format"],
-                    size_bytes=img["size_bytes"],
-                    caption=img["caption"],
-                )
+            fig_res = extract_figures_with_intelligence(saved_path, doc.id, enriched_pages)
+            extracted_figs_data = fig_res["figures"]
+            if extracted_figs_data:
+                try:
+                    index_document_figures(doc.id, extracted_figs_data)
+                    for img in extracted_figs_data:
+                        img["indexing_status"] = "indexed"
+                except Exception:
+                    logger.warning("Figure vector indexing failed during re-extract for doc_id=%s", doc.id)
+            for img in extracted_figs_data:
+                img_rec = _build_image_record(doc.id, img)
                 db.add(img_rec)
                 db_images.append(img_rec)
         except Exception:
@@ -1151,6 +1180,84 @@ def highlight_document_page_evidence(
     )
 
 
+@router.post("/{doc_id}/figures/reprocess")
+def reprocess_document_figures(
+    doc_id: str,
+    enable_vector_extraction: bool = Query(True, description="Enable conservative vector diagram extraction"),
+    db: Session = Depends(get_db),
+):
+    """
+    Explicitly reprocess textbook figures (embedded raster + optional vector regions,
+    quality filtering, spatial caption association, heuristic visual type classification,
+    and isolated `textbook_figures` ChromaDB indexing).
+    Never modifies the original PDF or chunk/text indices.
+    """
+    doc = db.query(Document).filter(Document.id == doc_id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found.")
+
+    saved_path = UPLOAD_DIR / f"{doc.id}.pdf"
+    if not saved_path.exists():
+        raise HTTPException(status_code=404, detail="PDF source file missing from storage.")
+
+    pages = (
+        db.query(DocumentPage)
+        .filter(DocumentPage.document_id == doc.id)
+        .order_by(DocumentPage.page_number.asc())
+        .all()
+    )
+    pages_data = [
+        {
+            "page_number": p.page_number,
+            "text_content": p.text_content,
+            "printed_page_label": p.printed_page_label,
+            "chapter_title": p.chapter_title,
+            "section_title": p.section_title,
+        }
+        for p in pages
+    ]
+
+    t0 = time.perf_counter()
+    fig_res = extract_figures_with_intelligence(
+        file_path=saved_path,
+        doc_id=doc.id,
+        pages_data=pages_data,
+        enable_vector_extraction=enable_vector_extraction,
+    )
+    figures = fig_res["figures"]
+
+    # Staged figure vector swap FIRST so failure keeps previous searchable figure metadata
+    indexed_stats = {"indexed": 0, "deleted_stale": 0}
+    indexing_status = "indexed"
+    try:
+        indexed_stats = index_document_figures(doc.id, figures)
+    except Exception:
+        logger.exception("Figure vector indexing failed during reprocess for doc_id=%s", doc.id)
+        indexing_status = "failed"
+
+    for f in figures:
+        f["indexing_status"] = indexing_status if indexing_status == "indexed" else "failed"
+
+    db.query(DocumentImage).filter(DocumentImage.document_id == doc.id).delete()
+    for f in figures:
+        db.add(_build_image_record(doc.id, f))
+    doc.image_count = len(figures)
+    db.commit()
+
+    elapsed_ms = round((time.perf_counter() - t0) * 1000, 2)
+    return {
+        "document_id": doc.id,
+        "document_name": doc.filename,
+        "processing_duration_ms": elapsed_ms,
+        "indexing_status": indexing_status,
+        "stats": fig_res["stats"],
+        "vector_index": indexed_stats,
+        "filtered_out_count": len(fig_res["filtered_out"]),
+        "filtered_out_sample": fig_res["filtered_out"][:20],
+        "figures": get_document_images_from_db(doc.id, db=db),
+    }
+
+
 @router.get("/{doc_id}", response_model=DocumentDetailSchema)
 def get_document(doc_id: str, db: Session = Depends(get_db)):
     """Retrieve a specific document with metadata, structure, page texts, and extracted images."""
@@ -1184,6 +1291,12 @@ def delete_document(doc_id: str, db: Session = Depends(get_db)):
         delete_document_sparse_index(db, doc.id)
     except Exception:
         logger.exception("Sparse FTS5 delete failed for doc_id=%s", doc.id)
+
+    try:
+        from app.services.visual_retrieval_service import delete_document_figure_vectors
+        delete_document_figure_vectors(doc.id)
+    except Exception:
+        logger.exception("Figure vector delete failed for doc_id=%s", doc.id)
 
     db.delete(doc)
     db.commit()

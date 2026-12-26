@@ -212,26 +212,53 @@ def _gather_textbook_images_for_notes(
     retrieved_chunks: List[Dict[str, Any]],
     source_pages: List[int],
     document_id: Optional[str],
+    topic: str = "",
+    answer_mode: str = "standard",
 ) -> List[Dict[str, Any]]:
-    """Collect textbook images from cited pages across single or multi-document scopes."""
+    """
+    Collect relevant textbook figures using combined RRF retrieval (Phase 6) with
+    mode-aware attachment rules so unrelated images are never forced into answers.
+    """
     from app.services.image_service import get_document_images_from_db
+    from app.services.visual_retrieval_service import search_figures
 
-    textbook_images: List[Dict[str, Any]] = []
+    candidate_images: List[Dict[str, Any]] = []
+    cited_pages_all: Set[int] = set(source_pages or [])
+
     if document_id:
-        for page_num in source_pages:
-            textbook_images.extend(get_document_images_from_db(document_id, page_number=page_num))
-        if not textbook_images:
-            textbook_images = get_document_images_from_db(document_id)[:4]
+        candidate_images = get_document_images_from_db(document_id)
     else:
-        matched_pages_by_doc: Dict[str, Set[int]] = {}
-        for chunk in retrieved_chunks:
-            d_id = chunk.get("document_id")
-            if d_id:
-                matched_pages_by_doc.setdefault(d_id, set()).add(chunk["page_number"])
-        for d_id, pages in matched_pages_by_doc.items():
-            for page_num in sorted(pages):
-                textbook_images.extend(get_document_images_from_db(d_id, page_number=page_num))
-    return textbook_images
+        doc_ids = {c.get("document_id") for c in retrieved_chunks if c.get("document_id")}
+        for d_id in sorted(doc_ids):
+            candidate_images.extend(get_document_images_from_db(d_id))
+        for c in retrieved_chunks:
+            if c.get("page_number"):
+                cited_pages_all.add(int(c["page_number"]))
+
+    if not candidate_images:
+        return []
+
+    if topic.strip():
+        max_figs = 2 if answer_mode == "exam_2" else 4
+        ranked = search_figures(
+            query=topic.strip(),
+            figures=candidate_images,
+            top_k=max_figs,
+            document_id=document_id,
+            cited_pages=cited_pages_all,
+            method="combined",
+        )
+        if answer_mode == "exam_2":
+            # Concise 2-mark answers only attach strongly relevant figures
+            return [
+                f for f in ranked
+                if (f.get("semantic_similarity") or 0.0) >= 0.50
+                or (f.get("keyword_score") or 0.0) >= 0.50
+            ]
+        return ranked
+
+    # Legacy fallback when topic string is absent
+    return [f for f in candidate_images if f.get("page_number") in cited_pages_all][:4]
 
 
 def _extract_usage_metadata(response: Any) -> Optional[Dict[str, Optional[int]]]:
@@ -634,6 +661,8 @@ def generate_exam_notes(
                     retrieved_chunks=retrieved_chunks,
                     source_pages=source_pages,
                     document_id=document_id,
+                    topic=topic.strip(),
+                    answer_mode=eff_mode,
                 )
 
                 from app.services.image_service import fetch_web_educational_images
