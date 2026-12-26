@@ -136,6 +136,11 @@ RERANKER_TIMEOUT = max(0.5, _parse_float(os.getenv("RERANKER_TIMEOUT", "15.0"), 
 RELEVANCE_FILTER_ENABLED = _parse_bool(os.getenv("RELEVANCE_FILTER_ENABLED", "false"), default=False)
 RELEVANCE_THRESHOLD = _parse_float(os.getenv("RELEVANCE_THRESHOLD", "-2.0"), default=-2.0)
 
+# Phase 4: Intelligent Academic Notes & Answer Generation Modes
+DEFAULT_ANSWER_MODE = os.getenv("DEFAULT_ANSWER_MODE", "standard").strip().lower() or "standard"
+GEMINI_TEMPERATURE = max(0.0, min(1.0, _parse_float(os.getenv("GEMINI_TEMPERATURE", "0.2"), default=0.2)))
+GEMINI_MAX_OUTPUT_TOKENS = _parse_int(os.getenv("GEMINI_MAX_OUTPUT_TOKENS", "2048"), default=2048, min_value=128)
+
 # Phase 3C: Query Processing, Multi-Query Fusion, Context Optimization & Reranker Options
 RERANKER_ONNX_FILE = os.getenv("RERANKER_ONNX_FILE", "onnx/model.onnx").strip() or "onnx/model.onnx"
 ADAPTIVE_CANDIDATE_POOL_ENABLED = _parse_bool(

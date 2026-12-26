@@ -1,0 +1,364 @@
+{
+  "dataset_note": "30 synthetic academic benchmark questions (licensed real textbooks not bundled in repo).",
+  "rubric_weights": {
+    "factual_correctness": 0.3,
+    "textbook_grounding": 0.25,
+    "concept_coverage": 0.2,
+    "answer_mode_adherence": 0.15,
+    "clarity_organisation": 0.1
+  },
+  "offline_prompt_validation": {
+    "benchmark_items": 30,
+    "modes_covered": [
+      "comparison",
+      "concept",
+      "exam_10",
+      "exam_2",
+      "exam_5",
+      "revision",
+      "standard"
+    ],
+    "all_prompts_valid": true,
+    "checks": [
+      {
+        "id": "g01",
+        "mode": "standard",
+        "allowed_sources": 3,
+        "prompt_chars": 2088,
+        "status": "prompt_valid"
+      },
+      {
+        "id": "g02",
+        "mode": "standard",
+        "allowed_sources": 2,
+        "prompt_chars": 1609,
+        "status": "prompt_valid"
+      },
+      {
+        "id": "g03",
+        "mode": "standard",
+        "allowed_sources": 1,
+        "prompt_chars": 1348,
+        "status": "prompt_valid"
+      },
+      {
+        "id": "g04",
+        "mode": "standard",
+        "allowed_sources": 1,
+        "prompt_chars": 1415,
+        "status": "prompt_valid"
+      },
+      {
+        "id": "g05",
+        "mode": "standard",
+        "allowed_sources": 1,
+        "prompt_chars": 1329,
+        "status": "prompt_valid"
+      },
+      {
+        "id": "g06",
+        "mode": "exam_2",
+        "allowed_sources": 1,
+        "prompt_chars": 862,
+        "status": "prompt_valid"
+      },
+      {
+        "id": "g07",
+        "mode": "exam_2",
+        "allowed_sources": 1,
+        "prompt_chars": 847,
+        "status": "prompt_valid"
+      },
+      {
+        "id": "g08",
+        "mode": "exam_2",
+        "allowed_sources": 1,
+        "prompt_chars": 845,
+        "status": "prompt_valid"
+      },
+      {
+        "id": "g09",
+        "mode": "exam_2",
+        "allowed_sources": 1,
+        "prompt_chars": 850,
+        "status": "prompt_valid"
+      },
+      {
+        "id": "g10",
+        "mode": "exam_5",
+        "allowed_sources": 1,
+        "prompt_chars": 831,
+        "status": "prompt_valid"
+      },
+      {
+        "id": "g11",
+        "mode": "exam_5",
+        "allowed_sources": 1,
+        "prompt_chars": 880,
+        "status": "prompt_valid"
+      },
+      {
+        "id": "g12",
+        "mode": "exam_5",
+        "allowed_sources": 1,
+        "prompt_chars": 829,
+        "status": "prompt_valid"
+      },
+      {
+        "id": "g13",
+        "mode": "exam_5",
+        "allowed_sources": 1,
+        "prompt_chars": 790,
+        "status": "prompt_valid"
+      },
+      {
+        "id": "g14",
+        "mode": "exam_10",
+        "allowed_sources": 4,
+        "prompt_chars": 2170,
+        "status": "prompt_valid"
+      },
+      {
+        "id": "g15",
+        "mode": "exam_10",
+        "allowed_sources": 3,
+        "prompt_chars": 1606,
+        "status": "prompt_valid"
+      },
+      {
+        "id": "g16",
+        "mode": "exam_10",
+        "allowed_sources": 2,
+        "prompt_chars": 1288,
+        "status": "prompt_valid"
+      },
+      {
+        "id": "g17",
+        "mode": "exam_10",
+        "allowed_sources": 1,
+        "prompt_chars": 1006,
+        "status": "prompt_valid"
+      },
+      {
+        "id": "g18",
+        "mode": "concept",
+        "allowed_sources": 1,
+        "prompt_chars": 879,
+        "status": "prompt_valid"
+      },
+      {
+        "id": "g19",
+        "mode": "concept",
+        "allowed_sources": 1,
+        "prompt_chars": 884,
+        "status": "prompt_valid"
+      },
+      {
+        "id": "g20",
+        "mode": "concept",
+        "allowed_sources": 1,
+        "prompt_chars": 873,
+        "status": "prompt_valid"
+      },
+      {
+        "id": "g21",
+        "mode": "concept",
+        "allowed_sources": 1,
+        "prompt_chars": 862,
+        "status": "prompt_valid"
+      },
+      {
+        "id": "g22",
+        "mode": "revision",
+        "allowed_sources": 4,
+        "prompt_chars": 1939,
+        "status": "prompt_valid"
+      },
+      {
+        "id": "g23",
+        "mode": "revision",
+        "allowed_sources": 3,
+        "prompt_chars": 1371,
+        "status": "prompt_valid"
+      },
+      {
+        "id": "g24",
+        "mode": "revision",
+        "allowed_sources": 2,
+        "prompt_chars": 1052,
+        "status": "prompt_valid"
+      },
+      {
+        "id": "g25",
+        "mode": "comparison",
+        "allowed_sources": 2,
+        "prompt_chars": 1464,
+        "status": "prompt_valid"
+      },
+      {
+        "id": "g26",
+        "mode": "comparison",
+        "allowed_sources": 2,
+        "prompt_chars": 1263,
+        "status": "prompt_valid"
+      },
+      {
+        "id": "g27",
+        "mode": "comparison",
+        "allowed_sources": 2,
+        "prompt_chars": 1221,
+        "status": "prompt_valid"
+      },
+      {
+        "id": "g28",
+        "mode": "comparison",
+        "allowed_sources": 2,
+        "prompt_chars": 1275,
+        "status": "prompt_valid"
+      },
+      {
+        "id": "g29",
+        "mode": "comparison",
+        "allowed_sources": 1,
+        "prompt_chars": 952,
+        "status": "prompt_valid"
+      },
+      {
+        "id": "g30",
+        "mode": "exam_2",
+        "status": "insufficient_evidence_expected"
+      }
+    ]
+  },
+  "live_smoke_test": {
+    "live_verified": true,
+    "model": "gemini-3.5-flash-lite",
+    "runs": [
+      {
+        "id": "g01",
+        "mode": "standard",
+        "topic": "TCP Congestion Control",
+        "status": "ok",
+        "model": "gemini-3.5-flash-lite",
+        "latency_ms": 3776.12,
+        "token_usage": {
+          "input_tokens": 891,
+          "output_tokens": 1033,
+          "total_tokens": 1924,
+          "source": "provider_reported"
+        },
+        "automated_score": {
+          "id": "g01",
+          "mode": "standard",
+          "word_count": 591,
+          "validation_status": "valid",
+          "validation_warnings": [],
+          "invalid_source_ids": [],
+          "concept_coverage": 1.0,
+          "unsupported_avoid_hits": []
+        },
+        "sample_preview": "## 1. Definition\nTCP congestion control is a mechanism that protects intermediate network routers from queue collapse rather than the receiver buffer [net_13]. The sender maintains a dynamic congestion window (`cwnd`) and caps in-flight data by $\\min(cwnd, rwnd)$ while reacting to packet loss signals [net_13].\n\n## 2. Explanation\nTCP congestion control matters because it prevents network congestion and subsequent queue collapse at intermediate rou"
+      },
+      {
+        "id": "g06",
+        "mode": "exam_2",
+        "topic": "Define TLB",
+        "status": "ok",
+        "model": "gemini-3.5-flash-lite",
+        "latency_ms": 1227.42,
+        "token_usage": {
+          "input_tokens": 565,
+          "output_tokens": 94,
+          "total_tokens": 659,
+          "source": "provider_reported"
+        },
+        "automated_score": {
+          "id": "g06",
+          "mode": "exam_2",
+          "word_count": 60,
+          "validation_status": "valid",
+          "validation_warnings": [],
+          "invalid_source_ids": [],
+          "concept_coverage": 1.0,
+          "unsupported_avoid_hits": []
+        },
+        "sample_preview": "The Translation Lookaside Buffer (TLB) is a fast associative hardware cache located in the Memory Management Unit (MMU) that stores recent virtual-to-physical page translations to avoid multi-level RAM page-table walks.\n\n* It accelerates address translation by caching recent page mappings in hardware.\n* It eliminates the need for slow multi-level RAM page-table walks during memory access.\n\n**Sources:** Page 26 (os_26)"
+      },
+      {
+        "id": "g10",
+        "mode": "exam_5",
+        "topic": "Explain TCP Slow Start",
+        "status": "ok",
+        "model": "gemini-3.5-flash-lite",
+        "latency_ms": 2211.62,
+        "token_usage": {
+          "input_tokens": 553,
+          "output_tokens": 281,
+          "total_tokens": 834,
+          "source": "provider_reported"
+        },
+        "automated_score": {
+          "id": "g10",
+          "mode": "exam_5",
+          "word_count": 172,
+          "validation_status": "valid",
+          "validation_warnings": [],
+          "invalid_source_ids": [],
+          "concept_coverage": 1.0,
+          "unsupported_avoid_hits": []
+        },
+        "sample_preview": "## Definition / Introduction\nTCP Slow Start is a congestion control mechanism used by the Transport layer to determine the available capacity of the network before sending data at a high rate [net_14]. \n\n## Working / Explanation\nDuring TCP Slow Start, the congestion window (`cwnd`) begins at a small value\u2014typically 1 MSS (Maximum Segment Size), or up to 10 MSS in modern implementations [net_14]. Rather than increasing linearly, `cwnd` grows expon"
+      },
+      {
+        "id": "g14",
+        "mode": "exam_10",
+        "topic": "Explain TCP Congestion Control in detail",
+        "status": "ok",
+        "model": "gemini-3.5-flash-lite",
+        "latency_ms": 3337.24,
+        "token_usage": {
+          "input_tokens": 921,
+          "output_tokens": 913,
+          "total_tokens": 1834,
+          "source": "provider_reported"
+        },
+        "automated_score": {
+          "id": "g14",
+          "mode": "exam_10",
+          "word_count": 536,
+          "validation_status": "valid",
+          "validation_warnings": [],
+          "invalid_source_ids": [],
+          "concept_coverage": 1.0,
+          "unsupported_avoid_hits": []
+        },
+        "sample_preview": "## Introduction\nIn computer networks, managing data transmission rates is critical to maintaining network stability. While flow control matches a sender's speed to an individual receiver's buffer capacity, congestion control handles system-wide network bottlenecks to prevent intermediate routers from experiencing queue collapse [net_12, net_13].\n\n## Definition\nTCP congestion control is a mechanism that protects intermediate network routers from q"
+      },
+      {
+        "id": "g25",
+        "mode": "comparison",
+        "topic": "Compare TCP Flow Control and TCP Congestion Control",
+        "status": "ok",
+        "model": "gemini-3.5-flash-lite",
+        "latency_ms": 2768.47,
+        "token_usage": {
+          "input_tokens": 681,
+          "output_tokens": 753,
+          "total_tokens": 1434,
+          "source": "provider_reported"
+        },
+        "automated_score": {
+          "id": "g25",
+          "mode": "comparison",
+          "word_count": 411,
+          "validation_status": "valid",
+          "validation_warnings": [],
+          "invalid_source_ids": [],
+          "concept_coverage": 1.0,
+          "unsupported_avoid_hits": []
+        },
+        "sample_preview": "## Definitions\n\n*   **TCP Flow Control:** A mechanism that prevents a fast sender from overflowing a slow receiver's finite socket buffer. The receiver advertises its remaining free buffer space using the `rwnd` header field in every acknowledgment (ACK), and the sender ensures that unacknowledged bytes never exceed `rwnd` (`net_12`, p. 12).\n*   **TCP Congestion Control:** A mechanism that protects intermediate network routers from queue collapse"
+      }
+    ]
+  }
+}

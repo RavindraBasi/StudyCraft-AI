@@ -441,6 +441,23 @@ class GenerateNotesRequestSchema(BaseModel):
     context_token_budget: Optional[int] = Field(None, ge=128)
     candidate_k: Optional[int] = Field(None, ge=1, le=50)
     adaptive_candidate_pool: Optional[bool] = None
+    # Phase 4: Answer generation mode
+    answer_mode: Optional[str] = Field(
+        None,
+        pattern="^(standard|exam_2|exam_5|exam_10|concept|revision|comparison)$",
+        description="Answer mode: standard, exam_2, exam_5, exam_10, concept, revision, comparison",
+    )
+
+
+class SourceReferenceSchema(BaseModel):
+    chunk_id: str
+    document_id: Optional[str] = None
+    document_name: str
+    page_number: int
+    source_pages: List[int] = []
+    printed_page_labels: List[str] = []
+    chapter_title: Optional[str] = None
+    section_title: Optional[str] = None
 
 
 class GenerateNotesResponseSchema(BaseModel):
@@ -484,6 +501,21 @@ class GenerateNotesResponseSchema(BaseModel):
     token_count_method: Optional[str] = None
     mmr_applied: bool = False
     context_selection_duration_ms: Optional[float] = None
+    # Phase 4: Answer generation mode & validation diagnostics
+    answer_mode: Optional[str] = None
+    prompt_version: Optional[str] = None
+    source_references: List[SourceReferenceSchema] = []
+    model_used: Optional[str] = None
+    generation_duration_ms: Optional[float] = None
+    word_count: Optional[int] = None
+    token_usage: Optional[Dict[str, Any]] = None
+    validation_status: Optional[str] = None
+    validation_warnings: List[str] = []
+    invalid_source_ids: List[str] = []
+    cited_source_ids: List[str] = []
+    partial_evidence: bool = False
+    partial_evidence_warning: Optional[str] = None
+    injection_warning: bool = False
 
 
 

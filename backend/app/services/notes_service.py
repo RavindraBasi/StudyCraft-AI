@@ -7,11 +7,20 @@ from google import genai
 from google.genai import types
 
 from app.core.config import (
+    DEFAULT_ANSWER_MODE,
     GEMINI_API_KEY,
     GEMINI_FALLBACK_MODELS,
+    GEMINI_MAX_OUTPUT_TOKENS,
     GEMINI_MAX_RETRIES,
     GEMINI_MODEL,
+    GEMINI_TEMPERATURE,
     GEMINI_TIMEOUT_SECONDS,
+)
+from app.services.prompt_service import (
+    PROMPT_VERSION,
+    build_generation_prompt,
+    validate_answer_mode,
+    validate_generated_output,
 )
 from app.services.vector_service import search_similar_chunks
 
@@ -225,6 +234,62 @@ def _gather_textbook_images_for_notes(
     return textbook_images
 
 
+def _extract_usage_metadata(response: Any) -> Optional[Dict[str, Optional[int]]]:
+    """Extract provider-reported token usage from google-genai response when available."""
+    usage = getattr(response, "usage_metadata", None)
+    if usage is None:
+        return None
+    prompt_toks = getattr(usage, "prompt_token_count", None)
+    output_toks = getattr(usage, "candidates_token_count", None)
+    total_toks = getattr(usage, "total_token_count", None)
+    if prompt_toks is None and output_toks is None and total_toks is None:
+        return None
+    return {
+        "input_tokens": int(prompt_toks) if prompt_toks is not None else None,
+        "output_tokens": int(output_toks) if output_toks is not None else None,
+        "total_tokens": int(total_toks) if total_toks is not None else None,
+        "source": "provider_reported",
+    }
+
+
+def _detect_partial_evidence(
+    topic: str,
+    answer_mode: str,
+    chunks: List[Dict[str, Any]],
+) -> Tuple[bool, Optional[str]]:
+    """
+    Lightweight check for comparison/dual-concept queries where one decomposed concept
+    is absent from all retrieved textbook excerpts.
+    """
+    if not chunks:
+        return False, None
+    from app.services.query_processing_service import decompose_multi_concept_query
+
+    dec = decompose_multi_concept_query(topic)
+    if not dec.get("decomposition_applied") and answer_mode != "comparison":
+        return False, None
+    subqueries = dec.get("subqueries") or []
+    if len(subqueries) < 2:
+        return False, None
+
+    corpus_lower = " ".join(
+        f"{c.get('chapter_title', '')} {c.get('section_title', '')} {c.get('text', '')}"
+        for c in chunks
+    ).lower()
+    missing = []
+    for sq in subqueries:
+        terms = [t for t in re.findall(r"[a-z0-9_]+", sq.lower()) if len(t) >= 2]
+        if terms and not any(t in corpus_lower for t in terms):
+            missing.append(sq)
+    if missing:
+        return (
+            True,
+            f"Retrieved excerpts may lack direct coverage for: {', '.join(missing)}. "
+            "Only supported portions will be presented.",
+        )
+    return False, None
+
+
 def generate_exam_notes(
     topic: str,
     document_id: Optional[str] = None,
@@ -242,16 +307,20 @@ def generate_exam_notes(
     context_token_budget: Optional[int] = None,
     candidate_k: Optional[int] = None,
     adaptive_candidate_pool: Optional[bool] = None,
+    answer_mode: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
-    Complete RAG Notes Generation Pipeline:
-    1. Runs semantic search on ChromaDB vector database for the topic.
-    2. Retrieves top relevant textbook chunks with page provenance.
-    3. Prompts Google Gemini with strict grounding instructions.
-    4. Produces structured exam-oriented study notes with source page references.
+    Complete RAG Answer & Notes Generation Pipeline:
+    1. Validates answer_mode and API key availability.
+    2. Retrieves grounded textbook chunks using configured retrieval/context pipeline.
+    3. Builds versioned, mode-specific, prompt-injection-hardened Gemini prompt.
+    4. Calls Google Gemini with bounded retries and validates output & source IDs.
+    5. Returns backward-compatible Markdown notes, sections, source refs, and diagnostics.
     """
     if not topic or not topic.strip():
         raise ValueError("Topic cannot be empty.")
+
+    eff_mode = validate_answer_mode(answer_mode or DEFAULT_ANSWER_MODE)
 
     effective_api_key = (api_key or GEMINI_API_KEY or os.getenv("GEMINI_API_KEY", "")).strip()
     if not effective_api_key:
@@ -359,9 +428,12 @@ def generate_exam_notes(
         ):
             return {
                 "topic": topic.strip(),
+                "answer_mode": eff_mode,
+                "prompt_version": PROMPT_VERSION,
                 "document_id": document_id,
                 "document_name": "Selected Textbooks",
                 "source_pages": [],
+                "source_references": [],
                 "retrieved_chunks_count": 0,
                 "notes_markdown": "",
                 "sections": None,
@@ -371,6 +443,17 @@ def generate_exam_notes(
                 "retrieval_strategy": retrieval_strategy_used,
                 "degraded": retrieval_degraded,
                 "degraded_reason": retrieval_degraded_reason,
+                "model_used": None,
+                "generation_duration_ms": 0.0,
+                "word_count": 0,
+                "token_usage": None,
+                "validation_status": "skipped_insufficient_evidence",
+                "validation_warnings": [],
+                "invalid_source_ids": [],
+                "cited_source_ids": [],
+                "partial_evidence": False,
+                "partial_evidence_warning": None,
+                "injection_warning": False,
                 **rerank_meta,
             }
     else:
@@ -480,44 +563,23 @@ def generate_exam_notes(
             status_code=404,
         )
 
-    # Extract unique source pages (including all pages from cross-page chunks) & document names
-    source_pages = sorted(
-        list({
-            p
-            for c in retrieved_chunks
-            for p in (c.get("source_pages") or [c["page_number"]])
-        })
+    # Step 3: Build Versioned, Grounded, Mode-Specific Prompt
+    partial_ev, partial_ev_warning = _detect_partial_evidence(topic.strip(), eff_mode, retrieved_chunks)
+    prompt_bundle = build_generation_prompt(
+        topic=topic.strip(),
+        chunks=retrieved_chunks,
+        answer_mode=eff_mode,
+        partial_evidence_warning=partial_ev_warning,
     )
+    source_pages = prompt_bundle["source_pages"]
     doc_names = sorted(list({c["document_name"] for c in retrieved_chunks}))
     primary_doc_name = doc_names[0] if doc_names else "Textbook"
-
-
-    # Step 3: Build Grounded Context Prompt
-    context_blocks = []
-    for i, c in enumerate(retrieved_chunks, 1):
-        context_blocks.append(
-            f"--- [EXCERPT {i} | Document: {c['document_name']} | Page: {c['page_number']} | Relevance: {c['relevance_percentage']}] ---\n"
-            f"{c['text']}\n"
-        )
-
-    full_context_str = "\n".join(context_blocks)
-    source_pages_str = ", ".join(f"Page {p}" for p in source_pages)
-
-    user_prompt = f"""Generate comprehensive, exam-oriented study notes for the following topic:
-
-TOPIC TO STUDY:
-"{topic.strip()}"
-
-SOURCE TEXTBOOK EXCERPTS:
-{full_context_str}
-
-SOURCE PAGES IDENTIFIED:
-{source_pages_str}
-
-Please generate the complete study notes following the 8 required sections (Definition, Explanation, Important Concepts, Working/Process, Example, Important Exam Points, Short Revision Summary, Source Pages)."""
+    mode_spec = prompt_bundle["mode_spec"]
+    eff_temperature = mode_spec.get("temperature", GEMINI_TEMPERATURE)
+    eff_max_out = min(GEMINI_MAX_OUTPUT_TOKENS, int(mode_spec.get("max_output_tokens", GEMINI_MAX_OUTPUT_TOKENS)))
 
     # Step 4: Call Gemini API using configurable primary + fallback models
-    model_candidates = [GEMINI_MODEL or "gemini-flash-latest", *GEMINI_FALLBACK_MODELS]
+    model_candidates = [GEMINI_MODEL or "gemini-3.5-flash-lite", *GEMINI_FALLBACK_MODELS]
     seen: Set[str] = set()
     models_to_try = [m for m in model_candidates if m and not (m in seen or seen.add(m))]
 
@@ -528,19 +590,34 @@ Please generate the complete study notes following the 8 required sections (Defi
     for current_model in models_to_try:
         max_attempts = 1 + max(0, GEMINI_MAX_RETRIES)
         for attempt in range(max_attempts):
+            t_gen0 = time.perf_counter()
             try:
                 response = client.models.generate_content(
                     model=current_model,
-                    contents=user_prompt,
+                    contents=prompt_bundle["user_prompt"],
                     config=types.GenerateContentConfig(
-                        system_instruction=SYSTEM_INSTRUCTION,
-                        temperature=0.2,  # Low temperature for factual precision
-                        top_p=0.95
+                        system_instruction=prompt_bundle["system_instruction"],
+                        temperature=eff_temperature,
+                        top_p=0.95,
+                        max_output_tokens=eff_max_out,
                     )
                 )
+                gen_duration_ms = round((time.perf_counter() - t_gen0) * 1000, 2)
 
                 notes_markdown = _extract_response_text(response)
-                parsed_sections = parse_markdown_sections(notes_markdown)
+                parsed_sections = parse_markdown_sections(notes_markdown) if eff_mode == "standard" else None
+                usage_meta = _extract_usage_metadata(response)
+                val = validate_generated_output(
+                    text=notes_markdown,
+                    answer_mode=eff_mode,
+                    allowed_source_ids=prompt_bundle["allowed_source_ids"],
+                    word_range=mode_spec.get("word_range"),
+                )
+                val_warnings = list(val["validation_warnings"])
+                if prompt_bundle["injection_warning"]:
+                    val_warnings.append(
+                        "Potential prompt-injection text was detected inside a textbook excerpt and isolated as untrusted data."
+                    )
 
                 # Step 5: Gather Textbook Images & Web Educational Diagrams
                 textbook_images = _gather_textbook_images_for_notes(
@@ -558,9 +635,12 @@ Please generate the complete study notes following the 8 required sections (Defi
 
                 return {
                     "topic": topic.strip(),
+                    "answer_mode": eff_mode,
+                    "prompt_version": prompt_bundle["prompt_version"],
                     "document_id": document_id,
                     "document_name": primary_doc_name,
                     "source_pages": source_pages,
+                    "source_references": prompt_bundle["source_references"],
                     "retrieved_chunks_count": len(retrieved_chunks),
                     "notes_markdown": notes_markdown,
                     "sections": parsed_sections,
@@ -570,6 +650,17 @@ Please generate the complete study notes following the 8 required sections (Defi
                     "retrieval_strategy": retrieval_strategy_used,
                     "degraded": retrieval_degraded,
                     "degraded_reason": retrieval_degraded_reason,
+                    "model_used": current_model,
+                    "generation_duration_ms": gen_duration_ms,
+                    "word_count": val["word_count"],
+                    "token_usage": usage_meta,
+                    "validation_status": "warning" if val_warnings else val["validation_status"],
+                    "validation_warnings": val_warnings,
+                    "invalid_source_ids": val["invalid_source_ids"],
+                    "cited_source_ids": val["cited_source_ids"],
+                    "partial_evidence": partial_ev,
+                    "partial_evidence_warning": partial_ev_warning,
+                    "injection_warning": prompt_bundle["injection_warning"],
                     **rerank_meta,
                 }
             except GeminiServiceError:

@@ -40,6 +40,7 @@ def generate_notes_endpoint(
             context_token_budget=req.context_token_budget,
             candidate_k=req.candidate_k,
             adaptive_candidate_pool=req.adaptive_candidate_pool,
+            answer_mode=req.answer_mode,
         )
         return notes_data
     except GeminiServiceError as e:
