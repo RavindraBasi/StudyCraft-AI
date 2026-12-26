@@ -1016,7 +1016,7 @@ def search_textbook_chunks_post(
     req: SearchRequestSchema,
     db: Session = Depends(get_db),
 ):
-    """Search textbook chunks using dense, sparse (BM25), or hybrid (RRF) + optional reranking."""
+    """Search textbook chunks using dense, sparse (BM25), or hybrid (RRF) + optional reranking & Phase 3C optimizations."""
     try:
         retrieval = retrieve_chunks(
             query=req.query,
@@ -1026,6 +1026,14 @@ def search_textbook_chunks_post(
             rerank=req.rerank,
             relevance_filter=req.relevance_filter,
             relevance_threshold=req.relevance_threshold,
+            query_optimization=req.query_optimization,
+            multi_query=req.multi_query,
+            context_optimization=req.context_optimization,
+            mmr=req.mmr,
+            mmr_lambda=req.mmr_lambda,
+            context_token_budget=req.context_token_budget,
+            candidate_k=req.candidate_k,
+            adaptive_candidate_pool=req.adaptive_candidate_pool,
             db=db,
         )
     except ValueError as e:
@@ -1037,29 +1045,11 @@ def search_textbook_chunks_post(
     textbook_images = _gather_images_for_results(results, req.document_id, db)
 
     return {
+        **retrieval,
         "query": req.query,
         "total_results": len(results),
         "results": results,
         "textbook_images": textbook_images,
-        "requested_strategy": retrieval["requested_strategy"],
-        "actual_strategy": retrieval["actual_strategy"],
-        "degraded": retrieval["degraded"],
-        "degraded_reason": retrieval["degraded_reason"],
-        "rrf_k": retrieval["rrf_k"],
-        "search_duration_ms": retrieval["search_duration_ms"],
-        "reranking_requested": retrieval["reranking_requested"],
-        "reranking_applied": retrieval["reranking_applied"],
-        "reranking_degraded": retrieval["reranking_degraded"],
-        "reranking_reason": retrieval["reranking_reason"],
-        "reranker_model": retrieval["reranker_model"],
-        "reranking_duration_ms": retrieval["reranking_duration_ms"],
-        "relevance_filter_enabled": retrieval["relevance_filter_enabled"],
-        "relevance_threshold": retrieval["relevance_threshold"],
-        "candidates_before_filter": retrieval["candidates_before_filter"],
-        "candidates_after_filter": retrieval["candidates_after_filter"],
-        "filtered_out_count": retrieval["filtered_out_count"],
-        "evidence_status": retrieval["evidence_status"],
-        "evidence_message": retrieval["evidence_message"],
     }
 
 
@@ -1072,6 +1062,11 @@ def search_textbook_chunks_get(
     rerank: Optional[bool] = None,
     relevance_filter: Optional[bool] = None,
     relevance_threshold: Optional[float] = None,
+    query_optimization: Optional[bool] = None,
+    multi_query: Optional[bool] = None,
+    context_optimization: Optional[bool] = None,
+    mmr: Optional[bool] = None,
+    candidate_k: Optional[int] = Query(None, ge=1, le=50),
     db: Session = Depends(get_db),
 ):
     """Search endpoint with GET query parameter support."""
@@ -1084,6 +1079,11 @@ def search_textbook_chunks_get(
             rerank=rerank,
             relevance_filter=relevance_filter,
             relevance_threshold=relevance_threshold,
+            query_optimization=query_optimization,
+            multi_query=multi_query,
+            context_optimization=context_optimization,
+            mmr=mmr,
+            candidate_k=candidate_k,
             db=db,
         )
     except ValueError as e:
@@ -1095,29 +1095,11 @@ def search_textbook_chunks_get(
     textbook_images = _gather_images_for_results(results, document_id, db)
 
     return {
+        **retrieval,
         "query": query,
         "total_results": len(results),
         "results": results,
         "textbook_images": textbook_images,
-        "requested_strategy": retrieval["requested_strategy"],
-        "actual_strategy": retrieval["actual_strategy"],
-        "degraded": retrieval["degraded"],
-        "degraded_reason": retrieval["degraded_reason"],
-        "rrf_k": retrieval["rrf_k"],
-        "search_duration_ms": retrieval["search_duration_ms"],
-        "reranking_requested": retrieval["reranking_requested"],
-        "reranking_applied": retrieval["reranking_applied"],
-        "reranking_degraded": retrieval["reranking_degraded"],
-        "reranking_reason": retrieval["reranking_reason"],
-        "reranker_model": retrieval["reranker_model"],
-        "reranking_duration_ms": retrieval["reranking_duration_ms"],
-        "relevance_filter_enabled": retrieval["relevance_filter_enabled"],
-        "relevance_threshold": retrieval["relevance_threshold"],
-        "candidates_before_filter": retrieval["candidates_before_filter"],
-        "candidates_after_filter": retrieval["candidates_after_filter"],
-        "filtered_out_count": retrieval["filtered_out_count"],
-        "evidence_status": retrieval["evidence_status"],
-        "evidence_message": retrieval["evidence_message"],
     }
 
 

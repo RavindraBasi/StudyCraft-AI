@@ -136,6 +136,28 @@ RERANKER_TIMEOUT = max(0.5, _parse_float(os.getenv("RERANKER_TIMEOUT", "15.0"), 
 RELEVANCE_FILTER_ENABLED = _parse_bool(os.getenv("RELEVANCE_FILTER_ENABLED", "false"), default=False)
 RELEVANCE_THRESHOLD = _parse_float(os.getenv("RELEVANCE_THRESHOLD", "-2.0"), default=-2.0)
 
+# Phase 3C: Query Processing, Multi-Query Fusion, Context Optimization & Reranker Options
+RERANKER_ONNX_FILE = os.getenv("RERANKER_ONNX_FILE", "onnx/model.onnx").strip() or "onnx/model.onnx"
+ADAPTIVE_CANDIDATE_POOL_ENABLED = _parse_bool(
+    os.getenv("ADAPTIVE_CANDIDATE_POOL_ENABLED", "false"), default=False
+)
+QUERY_OPTIMIZATION_ENABLED = _parse_bool(
+    os.getenv("QUERY_OPTIMIZATION_ENABLED", "false"), default=False
+)
+MULTI_QUERY_ENABLED = _parse_bool(os.getenv("MULTI_QUERY_ENABLED", "false"), default=False)
+MULTI_QUERY_MAX_VARIANTS = _parse_int(os.getenv("MULTI_QUERY_MAX_VARIANTS", "4"), default=4, min_value=1)
+CONTEXT_OPTIMIZATION_ENABLED = _parse_bool(
+    os.getenv("CONTEXT_OPTIMIZATION_ENABLED", "true"), default=True
+)
+CONTEXT_NEAR_DUP_THRESHOLD = max(
+    0.5, min(1.0, _parse_float(os.getenv("CONTEXT_NEAR_DUP_THRESHOLD", "0.85"), default=0.85))
+)
+CONTEXT_MMR_ENABLED = _parse_bool(os.getenv("CONTEXT_MMR_ENABLED", "false"), default=False)
+CONTEXT_MMR_LAMBDA = max(
+    0.0, min(1.0, _parse_float(os.getenv("CONTEXT_MMR_LAMBDA", "0.7"), default=0.7))
+)
+CONTEXT_TOKEN_BUDGET = _parse_int(os.getenv("CONTEXT_TOKEN_BUDGET", "4000"), default=4000, min_value=128)
+
 
 
 

@@ -18,7 +18,16 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from sqlalchemy.orm import Session
 
 from app.core.config import (
+    ADAPTIVE_CANDIDATE_POOL_ENABLED,
+    CONTEXT_MMR_ENABLED,
+    CONTEXT_MMR_LAMBDA,
+    CONTEXT_NEAR_DUP_THRESHOLD,
+    CONTEXT_OPTIMIZATION_ENABLED,
+    CONTEXT_TOKEN_BUDGET,
     DENSE_CANDIDATE_K,
+    MULTI_QUERY_ENABLED,
+    MULTI_QUERY_MAX_VARIANTS,
+    QUERY_OPTIMIZATION_ENABLED,
     RELEVANCE_FILTER_ENABLED,
     RELEVANCE_THRESHOLD,
     RERANKER_BATCH_SIZE,
@@ -32,6 +41,8 @@ from app.core.config import (
     RRF_K,
     SPARSE_CANDIDATE_K,
 )
+from app.services.context_selection_service import select_context_chunks
+from app.services.query_processing_service import process_query
 from app.services.reranking_service import rerank_candidates
 from app.services.sparse_retrieval_service import search_sparse_chunks
 from app.services.vector_service import search_similar_chunks
@@ -180,6 +191,80 @@ def apply_relevance_filter(
     return accepted, filtered_out
 
 
+def _choose_adaptive_candidate_k(query: str, decomposition_applied: bool, min_k: int) -> int:
+    """Select smaller candidate pool for concise single-concept queries, larger for complex ones."""
+    words = len((query or "").split())
+    if decomposition_applied or words >= 10:
+        return max(min_k, 20)
+    return max(min_k, 10)
+
+
+def _fuse_variant_lists_rrf(
+    variant_lists: List[List[Dict[str, Any]]],
+    rrf_k: int,
+    top_k: int,
+) -> List[Dict[str, Any]]:
+    """
+    Fuse ranked candidate lists produced by distinct deduplicated query variants
+    via Reciprocal Rank Fusion (RRF), deduplicating strictly by chunk_id.
+    """
+    safe_k = max(1, int(rrf_k))
+    merged: Dict[str, Dict[str, Any]] = {}
+    best_ranks: Dict[str, int] = {}
+
+    for v_idx, v_list in enumerate(variant_lists):
+        seen_in_variant: Set[str] = set()
+        for rank, item in enumerate(v_list, start=1):
+            cid = item["chunk_id"]
+            if cid in seen_in_variant:
+                continue
+            seen_in_variant.add(cid)
+            contrib = 1.0 / (safe_k + rank)
+            if cid not in merged:
+                entry = dict(item)
+                entry["variant_rrf_score"] = contrib
+                entry["variant_match_count"] = 1
+                merged[cid] = entry
+                best_ranks[cid] = rank
+            else:
+                entry = merged[cid]
+                entry["variant_rrf_score"] += contrib
+                entry["variant_match_count"] += 1
+                if rank < best_ranks[cid]:
+                    best_ranks[cid] = rank
+                if v_idx == 0:
+                    # Preserve original-query diagnostics when available
+                    for field in ("dense_rank", "dense_similarity", "sparse_rank", "sparse_score", "rrf_score"):
+                        if item.get(field) is not None:
+                            entry[field] = item[field]
+
+    ranked = sorted(
+        merged.values(),
+        key=lambda x: (-x["variant_rrf_score"], best_ranks[x["chunk_id"]], x["chunk_id"]),
+    )
+    for item in ranked:
+        item["variant_rrf_score"] = round(float(item["variant_rrf_score"]), 6)
+    return ranked[: max(0, int(top_k))]
+
+
+def _fetch_embeddings_for_ids(chunk_ids: List[str]) -> Dict[str, List[float]]:
+    """Reuse existing ChromaDB embeddings for MMR without re-embedding passages."""
+    if not chunk_ids:
+        return {}
+    try:
+        from app.services.vector_service import get_chunks_collection
+        col = get_chunks_collection()
+        res = col.get(ids=chunk_ids, include=["embeddings"])
+        ids = res.get("ids") or []
+        embs = res.get("embeddings")
+        if embs is None:
+            return {}
+        return {str(cid): vec for cid, vec in zip(ids, embs) if vec is not None}
+    except Exception:
+        logger.debug("Could not fetch cached embeddings for MMR; falling back to lexical similarity")
+        return {}
+
+
 def retrieve_chunks(
     query: str,
     top_k: int = RETRIEVAL_TOP_K,
@@ -192,12 +277,23 @@ def retrieve_chunks(
     candidate_k: Optional[int] = None,
     relevance_filter: Optional[bool] = None,
     relevance_threshold: Optional[float] = None,
+    query_optimization: Optional[bool] = None,
+    multi_query: Optional[bool] = None,
+    context_optimization: Optional[bool] = None,
+    mmr: Optional[bool] = None,
+    mmr_lambda: Optional[float] = None,
+    context_token_budget: Optional[int] = None,
+    adaptive_candidate_pool: Optional[bool] = None,
     db: Optional[Session] = None,
 ) -> Dict[str, Any]:
     """
-    Unified retrieval interface supporting 'dense', 'sparse', and 'hybrid' (RRF),
-    followed by optional local ONNX cross-encoder reranking, optional relevance
-    filtering, and explicit evidence-status reporting.
+    Unified retrieval interface supporting:
+      - Optional query normalisation, acronym expansion & decomposition (Phase 3C)
+      - Optional controlled multi-query variant RRF fusion (Phase 3C)
+      - Dense, Sparse (BM25), and Hybrid (RRF) retrieval (Phase 3A)
+      - Optional local ONNX cross-encoder reranking using the ORIGINAL query (Phase 3B)
+      - Optional logit relevance filtering & insufficient-evidence status (Phase 3B)
+      - Optional context deduplication, MMR diversity & token budgeting (Phase 3C)
     """
     req_strategy = (strategy or RETRIEVAL_STRATEGY or "hybrid").strip().lower()
     if req_strategy not in VALID_STRATEGIES:
@@ -212,24 +308,31 @@ def retrieve_chunks(
     eff_threshold = (
         float(RELEVANCE_THRESHOLD) if relevance_threshold is None else float(relevance_threshold)
     )
-    eff_candidate_k = max(
-        eff_top_k,
-        int(candidate_k if candidate_k is not None else RERANKER_CANDIDATE_K),
+    eff_qopt = QUERY_OPTIMIZATION_ENABLED if query_optimization is None else bool(query_optimization)
+    eff_multi_q = MULTI_QUERY_ENABLED if multi_query is None else bool(multi_query)
+    eff_ctx_opt = CONTEXT_OPTIMIZATION_ENABLED if context_optimization is None else bool(context_optimization)
+    eff_mmr = CONTEXT_MMR_ENABLED if mmr is None else bool(mmr)
+    eff_mmr_lambda = CONTEXT_MMR_LAMBDA if mmr_lambda is None else float(mmr_lambda)
+    eff_budget = CONTEXT_TOKEN_BUDGET if context_token_budget is None else int(context_token_budget)
+    eff_adaptive = (
+        ADAPTIVE_CANDIDATE_POOL_ENABLED if adaptive_candidate_pool is None else bool(adaptive_candidate_pool)
     )
-    pool_k = eff_candidate_k if eff_rerank else eff_top_k
-
-    eff_dense_k = max(pool_k, int(dense_k if dense_k is not None else DENSE_CANDIDATE_K))
-    eff_sparse_k = max(pool_k, int(sparse_k if sparse_k is not None else SPARSE_CANDIDATE_K))
-    eff_rrf_k = max(1, int(rrf_k if rrf_k is not None else RRF_K))
 
     if not query or not query.strip():
         return {
             "query": query or "",
+            "original_query": query or "",
+            "normalized_query": "",
+            "applied_expansions": [],
+            "query_variants": [],
+            "decomposition_applied": False,
+            "query_optimization_enabled": eff_qopt,
+            "multi_query_enabled": eff_multi_q,
             "requested_strategy": req_strategy,
             "actual_strategy": req_strategy,
             "degraded": False,
             "degraded_reason": None,
-            "rrf_k": eff_rrf_k if req_strategy == "hybrid" else None,
+            "rrf_k": max(1, int(rrf_k if rrf_k is not None else RRF_K)) if req_strategy == "hybrid" else None,
             "search_duration_ms": 0.0,
             "reranking_requested": eff_rerank,
             "reranking_applied": False,
@@ -242,6 +345,17 @@ def retrieve_chunks(
             "candidates_before_filter": 0,
             "candidates_after_filter": 0,
             "filtered_out_count": 0,
+            "candidate_pool_size_used": 0,
+            "context_optimization_enabled": eff_ctx_opt,
+            "mmr_applied": False,
+            "mmr_lambda": None,
+            "duplicate_removed_count": 0,
+            "selected_context_count": 0,
+            "excluded_context_count": 0,
+            "estimated_context_tokens": 0,
+            "context_budget_tokens": eff_budget if eff_ctx_opt else None,
+            "token_count_method": "estimated_chars_div_4",
+            "context_selection_duration_ms": 0.0,
             "evidence_status": "insufficient_evidence",
             "evidence_message": INSUFFICIENT_EVIDENCE_MESSAGE,
             "total_results": 0,
@@ -256,79 +370,161 @@ def retrieve_chunks(
 
     t0 = time.perf_counter()
     try:
-        dense_candidates: List[Dict[str, Any]] = []
-        sparse_candidates: List[Dict[str, Any]] = []
-        dense_error: Optional[Exception] = None
-        sparse_error: Optional[Exception] = None
-
-        if req_strategy in ("dense", "hybrid"):
+        # Stage 0: Optional deterministic query processing (NEVER mutates original query)
+        doc_hint = None
+        if document_id:
             try:
-                raw_dense = search_similar_chunks(
-                    query=query.strip(),
-                    top_k=eff_dense_k if req_strategy == "hybrid" else pool_k,
-                    document_id=document_id,
-                )
-                dense_candidates = _normalize_dense_candidates(_filter_eligible_chunks(raw_dense, db))
-            except Exception as exc:
-                dense_error = exc
-                logger.exception("Dense retrieval failed for strategy=%s", req_strategy)
+                from app.models.db_models import Document
+                d_row = db.query(Document.filename, Document.display_title).filter(Document.id == document_id).first()
+                if d_row:
+                    doc_hint = f"{d_row[0] or ''} {d_row[1] or ''}"
+            except Exception:
+                doc_hint = None
 
-        if req_strategy in ("sparse", "hybrid"):
-            try:
-                sparse_candidates = search_sparse_chunks(
-                    query=query.strip(),
-                    top_k=eff_sparse_k if req_strategy == "hybrid" else pool_k,
-                    document_id=document_id,
-                    db=db,
-                )
-            except Exception as exc:
-                sparse_error = exc
-                logger.exception("Sparse BM25 retrieval failed for strategy=%s", req_strategy)
+        if eff_qopt or eff_multi_q:
+            q_info = process_query(
+                query=query,
+                enable_normalization=True,
+                enable_acronym_expansion=True,
+                enable_decomposition=eff_multi_q,
+                max_variants=MULTI_QUERY_MAX_VARIANTS,
+                document_hint=doc_hint,
+            )
+        else:
+            q_info = {
+                "original_query": query,
+                "normalized_query": query.strip(),
+                "expanded_query": query.strip(),
+                "variants": [query.strip()],
+                "subqueries": [],
+                "applied_expansions": [],
+                "ambiguous_skipped": [],
+                "decomposition_applied": False,
+                "query_processing_applied": False,
+                "processing_duration_ms": 0.0,
+            }
+
+        if candidate_k is not None:
+            eff_candidate_k = max(eff_top_k, int(candidate_k))
+        elif eff_adaptive:
+            eff_candidate_k = _choose_adaptive_candidate_k(
+                query, q_info["decomposition_applied"], eff_top_k
+            )
+        else:
+            eff_candidate_k = max(eff_top_k, int(RERANKER_CANDIDATE_K))
+
+        # When context optimization removes duplicates, keep a slightly larger pool before top_k
+        pool_k = eff_candidate_k if eff_rerank else (max(eff_top_k * 2, eff_top_k) if eff_ctx_opt else eff_top_k)
+        eff_dense_k = max(pool_k, int(dense_k if dense_k is not None else DENSE_CANDIDATE_K))
+        eff_sparse_k = max(pool_k, int(sparse_k if sparse_k is not None else SPARSE_CANDIDATE_K))
+        eff_rrf_k = max(1, int(rrf_k if rrf_k is not None else RRF_K))
+
+        # Decide exact query strings submitted to retrieval engines
+        if eff_multi_q and len(q_info["variants"]) > 1:
+            retrieval_queries = list(q_info["variants"])
+        elif eff_qopt and q_info["applied_expansions"]:
+            retrieval_queries = [q_info["expanded_query"]]
+        elif eff_qopt:
+            retrieval_queries = [q_info["normalized_query"] or query.strip()]
+        else:
+            retrieval_queries = [query.strip()]
 
         degraded = False
         degraded_reason: Optional[str] = None
         actual_strategy = req_strategy
-        candidate_pool: List[Dict[str, Any]] = []
+        variant_candidate_lists: List[List[Dict[str, Any]]] = []
+        any_dense_err = False
+        any_sparse_err = False
+        any_success = False
 
-        if req_strategy == "dense":
-            if dense_error is not None:
+        for r_query in retrieval_queries:
+            dense_candidates: List[Dict[str, Any]] = []
+            sparse_candidates: List[Dict[str, Any]] = []
+            dense_error: Optional[Exception] = None
+            sparse_error: Optional[Exception] = None
+
+            if req_strategy in ("dense", "hybrid"):
+                try:
+                    raw_dense = search_similar_chunks(
+                        query=r_query,
+                        top_k=eff_dense_k if req_strategy == "hybrid" else pool_k,
+                        document_id=document_id,
+                    )
+                    dense_candidates = _normalize_dense_candidates(_filter_eligible_chunks(raw_dense, db))
+                except Exception as exc:
+                    dense_error = exc
+                    any_dense_err = True
+                    logger.exception("Dense retrieval failed for strategy=%s", req_strategy)
+
+            if req_strategy in ("sparse", "hybrid"):
+                try:
+                    sparse_candidates = search_sparse_chunks(
+                        query=r_query,
+                        top_k=eff_sparse_k if req_strategy == "hybrid" else pool_k,
+                        document_id=document_id,
+                        db=db,
+                    )
+                except Exception as exc:
+                    sparse_error = exc
+                    any_sparse_err = True
+                    logger.exception("Sparse BM25 retrieval failed for strategy=%s", req_strategy)
+
+            if req_strategy == "dense":
+                if dense_error is None:
+                    any_success = True
+                    variant_candidate_lists.append(dense_candidates[:pool_k])
+            elif req_strategy == "sparse":
+                if sparse_error is None:
+                    any_success = True
+                    variant_candidate_lists.append(sparse_candidates[:pool_k])
+            else:
+                if dense_error is not None and sparse_error is not None:
+                    continue
+                any_success = True
+                if dense_error is not None:
+                    actual_strategy = "sparse"
+                    degraded = True
+                    degraded_reason = "Semantic search was unavailable; fell back to keyword (BM25) search."
+                    variant_candidate_lists.append(sparse_candidates[:pool_k])
+                elif sparse_error is not None:
+                    actual_strategy = "dense"
+                    degraded = True
+                    degraded_reason = "Keyword (BM25) search was unavailable; fell back to semantic search."
+                    variant_candidate_lists.append(dense_candidates[:pool_k])
+                else:
+                    variant_candidate_lists.append(
+                        compute_rrf_fusion(
+                            dense_results=dense_candidates,
+                            sparse_results=sparse_candidates,
+                            rrf_k=eff_rrf_k,
+                            top_k=pool_k,
+                        )
+                    )
+
+        if not any_success:
+            if req_strategy == "dense" and any_dense_err:
                 raise RetrievalServiceError(
                     "Semantic (dense) search is temporarily unavailable.", status_code=503
                 )
-            candidate_pool = dense_candidates[:pool_k]
-
-        elif req_strategy == "sparse":
-            if sparse_error is not None:
+            if req_strategy == "sparse" and any_sparse_err:
                 raise RetrievalServiceError(
                     "Keyword (BM25) search is temporarily unavailable.", status_code=503
                 )
-            candidate_pool = sparse_candidates[:pool_k]
+            raise RetrievalServiceError(
+                "Both semantic and keyword search engines are temporarily unavailable.",
+                status_code=503,
+            )
 
-        else:  # hybrid
-            if dense_error is not None and sparse_error is not None:
-                raise RetrievalServiceError(
-                    "Both semantic and keyword search engines are temporarily unavailable.",
-                    status_code=503,
-                )
-            if dense_error is not None:
-                actual_strategy = "sparse"
-                degraded = True
-                degraded_reason = "Semantic search was unavailable; fell back to keyword (BM25) search."
-                candidate_pool = sparse_candidates[:pool_k]
-            elif sparse_error is not None:
-                actual_strategy = "dense"
-                degraded = True
-                degraded_reason = "Keyword (BM25) search was unavailable; fell back to semantic search."
-                candidate_pool = dense_candidates[:pool_k]
-            else:
-                candidate_pool = compute_rrf_fusion(
-                    dense_results=dense_candidates,
-                    sparse_results=sparse_candidates,
-                    rrf_k=eff_rrf_k,
-                    top_k=pool_k,
-                )
+        if len(variant_candidate_lists) > 1:
+            candidate_pool = _fuse_variant_lists_rrf(
+                variant_candidate_lists, rrf_k=eff_rrf_k, top_k=pool_k
+            )
+        elif variant_candidate_lists:
+            candidate_pool = variant_candidate_lists[0][:pool_k]
+        else:
+            candidate_pool = []
 
-        # Stage 2: Optional Cross-Encoder Reranking
+        # Stage 2: Optional Cross-Encoder Reranking (ALWAYS scores against ORIGINAL query)
         reranking_applied = False
         reranking_degraded = False
         reranking_reason: Optional[str] = None
@@ -370,9 +566,55 @@ def retrieve_chunks(
             )
         candidates_after_filter = len(candidate_pool)
 
-        final_results = candidate_pool[:eff_top_k]
+        # Stage 4: Optional Context Optimization (dedup, MMR diversity, token budgeting)
+        if eff_ctx_opt and candidate_pool:
+            vectors_map = (
+                _fetch_embeddings_for_ids([c["chunk_id"] for c in candidate_pool if c.get("chunk_id")])
+                if eff_mmr
+                else None
+            )
+            ctx_res = select_context_chunks(
+                candidates=candidate_pool,
+                query=query,
+                max_chunks=eff_top_k,
+                enable_dedup=True,
+                near_dup_threshold=CONTEXT_NEAR_DUP_THRESHOLD,
+                enable_mmr=eff_mmr,
+                mmr_lambda=eff_mmr_lambda,
+                context_token_budget=eff_budget if context_token_budget is not None else None,
+                vectors_by_id=vectors_map,
+            )
+            final_results = ctx_res["selected_chunks"]
+            ctx_diag = {
+                "context_optimization_enabled": True,
+                "mmr_applied": ctx_res["mmr_applied"],
+                "mmr_lambda": ctx_res["mmr_lambda"],
+                "duplicate_removed_count": ctx_res["duplicate_removed_count"],
+                "selected_context_count": ctx_res["selected_count"],
+                "excluded_context_count": ctx_res["excluded_count"],
+                "estimated_context_tokens": ctx_res["estimated_context_tokens"],
+                "context_budget_tokens": ctx_res["context_budget_tokens"],
+                "token_count_method": ctx_res["token_count_method"],
+                "avg_pairwise_similarity": ctx_res["avg_pairwise_similarity"],
+                "context_selection_duration_ms": ctx_res["selection_duration_ms"],
+            }
+        else:
+            final_results = candidate_pool[:eff_top_k]
+            ctx_diag = {
+                "context_optimization_enabled": False,
+                "mmr_applied": False,
+                "mmr_lambda": None,
+                "duplicate_removed_count": 0,
+                "selected_context_count": len(final_results),
+                "excluded_context_count": max(0, len(candidate_pool) - len(final_results)),
+                "estimated_context_tokens": None,
+                "context_budget_tokens": None,
+                "token_count_method": "estimated_chars_div_4",
+                "avg_pairwise_similarity": None,
+                "context_selection_duration_ms": 0.0,
+            }
 
-        # Stage 4: Evidence Status Classification
+        # Stage 5: Evidence Status Classification
         # Never treat reranker failure as insufficient textbook evidence.
         if reranking_degraded or (degraded and final_results):
             evidence_status = "retrieval_degraded"
@@ -387,6 +629,13 @@ def retrieve_chunks(
         elapsed_ms = round((time.perf_counter() - t0) * 1000, 2)
         return {
             "query": query,
+            "original_query": q_info["original_query"],
+            "normalized_query": q_info["normalized_query"],
+            "applied_expansions": q_info["applied_expansions"],
+            "query_variants": retrieval_queries,
+            "decomposition_applied": q_info["decomposition_applied"],
+            "query_optimization_enabled": eff_qopt,
+            "multi_query_enabled": eff_multi_q,
             "requested_strategy": req_strategy,
             "actual_strategy": actual_strategy,
             "degraded": degraded,
@@ -404,6 +653,8 @@ def retrieve_chunks(
             "candidates_before_filter": candidates_before_filter,
             "candidates_after_filter": candidates_after_filter,
             "filtered_out_count": filtered_out_count,
+            "candidate_pool_size_used": eff_candidate_k if eff_rerank else pool_k,
+            **ctx_diag,
             "evidence_status": evidence_status,
             "evidence_message": evidence_message,
             "total_results": len(final_results),

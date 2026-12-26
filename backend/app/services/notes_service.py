@@ -234,6 +234,14 @@ def generate_exam_notes(
     rerank: Optional[bool] = None,
     relevance_filter: Optional[bool] = None,
     relevance_threshold: Optional[float] = None,
+    query_optimization: Optional[bool] = None,
+    multi_query: Optional[bool] = None,
+    context_optimization: Optional[bool] = None,
+    mmr: Optional[bool] = None,
+    mmr_lambda: Optional[float] = None,
+    context_token_budget: Optional[int] = None,
+    candidate_k: Optional[int] = None,
+    adaptive_candidate_pool: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """
     Complete RAG Notes Generation Pipeline:
@@ -279,7 +287,21 @@ def generate_exam_notes(
         "evidence_status": "sufficient_evidence",
         "evidence_message": None,
     }
-    if strategy is not None or rerank is not None or relevance_filter is not None:
+    if any(
+        opt is not None
+        for opt in (
+            strategy,
+            rerank,
+            relevance_filter,
+            query_optimization,
+            multi_query,
+            context_optimization,
+            mmr,
+            context_token_budget,
+            candidate_k,
+            adaptive_candidate_pool,
+        )
+    ):
         from app.services.hybrid_retrieval_service import retrieve_chunks
         ret = retrieve_chunks(
             query=topic.strip(),
@@ -289,6 +311,14 @@ def generate_exam_notes(
             rerank=rerank,
             relevance_filter=relevance_filter,
             relevance_threshold=relevance_threshold,
+            query_optimization=query_optimization,
+            multi_query=multi_query,
+            context_optimization=context_optimization,
+            mmr=mmr,
+            mmr_lambda=mmr_lambda,
+            context_token_budget=context_token_budget,
+            candidate_k=candidate_k,
+            adaptive_candidate_pool=adaptive_candidate_pool,
         )
         retrieved_chunks = ret["results"]
         retrieval_strategy_used = ret["actual_strategy"]
@@ -307,6 +337,19 @@ def generate_exam_notes(
             "filtered_out_count": ret.get("filtered_out_count", 0),
             "evidence_status": ret.get("evidence_status"),
             "evidence_message": ret.get("evidence_message"),
+            "original_query": ret.get("original_query"),
+            "normalized_query": ret.get("normalized_query"),
+            "applied_expansions": ret.get("applied_expansions", []),
+            "query_variants": ret.get("query_variants", []),
+            "decomposition_applied": ret.get("decomposition_applied", False),
+            "duplicate_removed_count": ret.get("duplicate_removed_count", 0),
+            "selected_context_count": ret.get("selected_context_count"),
+            "excluded_context_count": ret.get("excluded_context_count", 0),
+            "estimated_context_tokens": ret.get("estimated_context_tokens"),
+            "context_budget_tokens": ret.get("context_budget_tokens"),
+            "token_count_method": ret.get("token_count_method"),
+            "mmr_applied": ret.get("mmr_applied", False),
+            "context_selection_duration_ms": ret.get("context_selection_duration_ms"),
         }
         # If validated relevance filter rejected all candidates, return structured
         # insufficient-evidence response WITHOUT calling Gemini.

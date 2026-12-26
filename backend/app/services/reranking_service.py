@@ -32,6 +32,7 @@ from app.core.config import (
     RERANKER_BATCH_SIZE,
     RERANKER_MAX_SEQ_LENGTH,
     RERANKER_MODEL,
+    RERANKER_ONNX_FILE,
     RERANKER_TIMEOUT,
 )
 
@@ -43,7 +44,7 @@ PAIR_SPECIAL_TOKENS = 3  # [CLS] query [SEP] passage [SEP]
 
 _init_lock = threading.Lock()
 _cached_reranker: Optional["OnnxCrossEncoderReranker"] = None
-_cached_model_name: Optional[str] = None
+_cached_key: Optional[Tuple[str, str]] = None
 
 
 def _resolve_hf_file(repo_id: str, filename: str, local_only_fallback: bool = True) -> str:
@@ -77,13 +78,15 @@ class OnnxCrossEncoderReranker:
         self,
         model_name: str = RERANKER_MODEL,
         max_seq_length: int = RERANKER_MAX_SEQ_LENGTH,
+        onnx_filename: str = RERANKER_ONNX_FILE,
     ):
         self.model_name = model_name
+        self.onnx_filename = onnx_filename or "onnx/model.onnx"
         self.max_seq_length = max(32, min(int(max_seq_length), MODEL_HARD_MAX_SEQ_LENGTH))
 
         t0 = time.perf_counter()
         self._tokenizer = _load_no_trunc_tokenizer(model_name)
-        model_path = _resolve_hf_file(repo_id=model_name, filename="onnx/model.onnx")
+        model_path = _resolve_hf_file(repo_id=model_name, filename=self.onnx_filename)
 
         opts = ort.SessionOptions()
         opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
@@ -221,16 +224,19 @@ class OnnxCrossEncoderReranker:
 def get_reranker(
     model_name: str = RERANKER_MODEL,
     max_seq_length: int = RERANKER_MAX_SEQ_LENGTH,
+    onnx_filename: str = RERANKER_ONNX_FILE,
 ) -> OnnxCrossEncoderReranker:
     """Thread-safe lazy singleton accessor for the local ONNX cross-encoder."""
-    global _cached_reranker, _cached_model_name
+    global _cached_reranker, _cached_key
+    key = (model_name, onnx_filename or "onnx/model.onnx")
     with _init_lock:
-        if _cached_reranker is None or _cached_model_name != model_name:
+        if _cached_reranker is None or _cached_key != key:
             _cached_reranker = OnnxCrossEncoderReranker(
                 model_name=model_name,
                 max_seq_length=max_seq_length,
+                onnx_filename=key[1],
             )
-            _cached_model_name = model_name
+            _cached_key = key
         return _cached_reranker
 
 
@@ -305,12 +311,17 @@ def rerank_candidates(
     t0 = time.perf_counter()
     try:
         valid_indices: List[int] = []
-        passages: List[str] = []
+        unique_passages: List[str] = []
+        text_to_unique_idx: Dict[str, int] = {}
+        index_to_unique_idx: Dict[int, int] = {}
         for idx, item in enumerate(deduped):
             txt = _format_candidate_text(item)
             if txt:
                 valid_indices.append(idx)
-                passages.append(txt)
+                if txt not in text_to_unique_idx:
+                    text_to_unique_idx[txt] = len(unique_passages)
+                    unique_passages.append(txt)
+                index_to_unique_idx[idx] = text_to_unique_idx[txt]
 
         if not valid_indices:
             return {
@@ -324,20 +335,20 @@ def rerank_candidates(
             }
 
         reranker = get_reranker(model_name=model_name, max_seq_length=max_seq_length)
-        scores, truncated_flags = reranker.score_pairs(
+        u_scores, u_truncated = reranker.score_pairs(
             query=query.strip(),
-            passages=passages,
+            passages=unique_passages,
             batch_size=batch_size,
             max_seq_length=max_seq_length,
             timeout_seconds=timeout_seconds,
         )
 
-        # Assign scores back to candidates
+        # Assign scores back to all candidates (avoiding duplicate identical pair inference)
         scored_items: List[Dict[str, Any]] = []
         unscored_items: List[Dict[str, Any]] = []
         score_map = {
-            valid_indices[i]: (scores[i], truncated_flags[i])
-            for i in range(len(valid_indices))
+            idx: (u_scores[u_idx], u_truncated[u_idx])
+            for idx, u_idx in index_to_unique_idx.items()
         }
         trunc_count = 0
         for idx, item in enumerate(deduped):

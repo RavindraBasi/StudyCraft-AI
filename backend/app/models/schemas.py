@@ -360,6 +360,15 @@ class SearchRequestSchema(BaseModel):
     rerank: Optional[bool] = Field(None, description="Enable/disable cross-encoder reranking")
     relevance_filter: Optional[bool] = Field(None, description="Enable/disable logit relevance filtering")
     relevance_threshold: Optional[float] = Field(None, description="Optional override for logit threshold")
+    # Phase 3C: Query & context optimisation controls
+    query_optimization: Optional[bool] = Field(None, description="Enable query normalisation and acronym expansion")
+    multi_query: Optional[bool] = Field(None, description="Enable controlled multi-query variant retrieval")
+    context_optimization: Optional[bool] = Field(None, description="Enable duplicate/near-duplicate removal")
+    mmr: Optional[bool] = Field(None, description="Enable Maximal Marginal Relevance diversity selection")
+    mmr_lambda: Optional[float] = Field(None, ge=0.0, le=1.0, description="MMR relevance/diversity trade-off")
+    context_token_budget: Optional[int] = Field(None, ge=128, description="Estimated context token budget")
+    candidate_k: Optional[int] = Field(None, ge=1, le=50, description="Optional reranker candidate pool size")
+    adaptive_candidate_pool: Optional[bool] = Field(None, description="Enable adaptive candidate pool sizing")
 
 
 class SearchResponseSchema(BaseModel):
@@ -388,6 +397,26 @@ class SearchResponseSchema(BaseModel):
     filtered_out_count: int = 0
     evidence_status: Optional[str] = None
     evidence_message: Optional[str] = None
+    # Phase 3C: Query & context diagnostics
+    original_query: Optional[str] = None
+    normalized_query: Optional[str] = None
+    applied_expansions: List[Dict[str, str]] = []
+    query_variants: List[str] = []
+    decomposition_applied: bool = False
+    query_optimization_enabled: bool = False
+    multi_query_enabled: bool = False
+    candidate_pool_size_used: Optional[int] = None
+    context_optimization_enabled: bool = False
+    mmr_applied: bool = False
+    mmr_lambda: Optional[float] = None
+    duplicate_removed_count: int = 0
+    selected_context_count: Optional[int] = None
+    excluded_context_count: int = 0
+    estimated_context_tokens: Optional[int] = None
+    context_budget_tokens: Optional[int] = None
+    token_count_method: Optional[str] = None
+    avg_pairwise_similarity: Optional[float] = None
+    context_selection_duration_ms: Optional[float] = None
 
 
 class GenerateNotesRequestSchema(BaseModel):
@@ -403,6 +432,15 @@ class GenerateNotesRequestSchema(BaseModel):
     rerank: Optional[bool] = Field(None, description="Enable/disable cross-encoder reranking")
     relevance_filter: Optional[bool] = Field(None, description="Enable/disable logit relevance filtering")
     relevance_threshold: Optional[float] = Field(None, description="Optional override for logit threshold")
+    # Phase 3C: Query & context optimisation controls
+    query_optimization: Optional[bool] = None
+    multi_query: Optional[bool] = None
+    context_optimization: Optional[bool] = None
+    mmr: Optional[bool] = None
+    mmr_lambda: Optional[float] = Field(None, ge=0.0, le=1.0)
+    context_token_budget: Optional[int] = Field(None, ge=128)
+    candidate_k: Optional[int] = Field(None, ge=1, le=50)
+    adaptive_candidate_pool: Optional[bool] = None
 
 
 class GenerateNotesResponseSchema(BaseModel):
@@ -432,6 +470,20 @@ class GenerateNotesResponseSchema(BaseModel):
     filtered_out_count: int = 0
     evidence_status: Optional[str] = None
     evidence_message: Optional[str] = None
+    # Phase 3C: Query & context diagnostics
+    original_query: Optional[str] = None
+    normalized_query: Optional[str] = None
+    applied_expansions: List[Dict[str, str]] = []
+    query_variants: List[str] = []
+    decomposition_applied: bool = False
+    duplicate_removed_count: int = 0
+    selected_context_count: Optional[int] = None
+    excluded_context_count: int = 0
+    estimated_context_tokens: Optional[int] = None
+    context_budget_tokens: Optional[int] = None
+    token_count_method: Optional[str] = None
+    mmr_applied: bool = False
+    context_selection_duration_ms: Optional[float] = None
 
 
 
