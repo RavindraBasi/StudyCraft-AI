@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 MIN_IMAGE_WIDTH = 70
 MIN_IMAGE_HEIGHT = 70
 MIN_FILE_SIZE_BYTES = 800
+MAX_EXTERNAL_JSON_BYTES = 2 * 1024 * 1024  # 2 MB safety cap on external API payloads
 
 def clean_concept_query(query: str) -> str:
     """
@@ -195,7 +196,10 @@ def fetch_web_educational_images(query: str, limit: int = 8) -> List[Dict[str, A
         )
 
         with urllib.request.urlopen(req, timeout=6) as response:
-            data = json.loads(response.read().decode("utf-8"))
+            raw_payload = response.read(MAX_EXTERNAL_JSON_BYTES + 1)
+            if len(raw_payload) > MAX_EXTERNAL_JSON_BYTES:
+                raise ValueError("External Wikipedia response exceeded size safety limit.")
+            data = json.loads(raw_payload.decode("utf-8"))
             pages = data.get("query", {}).get("pages", {})
 
             for page_id, pinfo in pages.items():
@@ -261,7 +265,10 @@ def fetch_web_educational_images(query: str, limit: int = 8) -> List[Dict[str, A
             )
 
             with urllib.request.urlopen(req_commons, timeout=6) as response:
-                data_c = json.loads(response.read().decode("utf-8"))
+                raw_payload_c = response.read(MAX_EXTERNAL_JSON_BYTES + 1)
+                if len(raw_payload_c) > MAX_EXTERNAL_JSON_BYTES:
+                    raise ValueError("External Wikimedia response exceeded size safety limit.")
+                data_c = json.loads(raw_payload_c.decode("utf-8"))
                 pages_c = data_c.get("query", {}).get("pages", {})
 
                 for page_id, pinfo in pages_c.items():

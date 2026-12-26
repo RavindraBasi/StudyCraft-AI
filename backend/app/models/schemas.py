@@ -385,7 +385,7 @@ class SearchResultChunkSchema(BaseModel):
 
 
 class SearchRequestSchema(BaseModel):
-    query: str = Field(..., min_length=1, description="Topic or question to search for in textbooks")
+    query: str = Field(..., min_length=1, max_length=1000, description="Topic or question to search for in textbooks")
     top_k: int = Field(5, ge=1, le=20, description="Number of relevant chunks to retrieve")
     document_id: Optional[str] = Field(None, description="Optional document ID to restrict search scope")
     strategy: Optional[str] = Field(
@@ -402,7 +402,7 @@ class SearchRequestSchema(BaseModel):
     context_optimization: Optional[bool] = Field(None, description="Enable duplicate/near-duplicate removal")
     mmr: Optional[bool] = Field(None, description="Enable Maximal Marginal Relevance diversity selection")
     mmr_lambda: Optional[float] = Field(None, ge=0.0, le=1.0, description="MMR relevance/diversity trade-off")
-    context_token_budget: Optional[int] = Field(None, ge=128, description="Estimated context token budget")
+    context_token_budget: Optional[int] = Field(None, ge=128, le=16000, description="Estimated context token budget")
     candidate_k: Optional[int] = Field(None, ge=1, le=50, description="Optional reranker candidate pool size")
     adaptive_candidate_pool: Optional[bool] = Field(None, description="Enable adaptive candidate pool sizing")
 
@@ -456,10 +456,10 @@ class SearchResponseSchema(BaseModel):
 
 
 class GenerateNotesRequestSchema(BaseModel):
-    topic: str = Field(..., min_length=1, description="Topic to generate exam notes for")
+    topic: str = Field(..., min_length=1, max_length=1000, description="Topic to generate exam notes for")
     document_id: Optional[str] = Field(None, description="Optional document ID to restrict textbook retrieval")
     top_k: int = Field(6, ge=1, le=15, description="Number of textbook chunks to use as context")
-    api_key: Optional[str] = Field(None, description="Optional Gemini API key override")
+    api_key: Optional[str] = Field(None, max_length=256, description="Optional Gemini API key override")
     strategy: Optional[str] = Field(
         None,
         pattern="^(dense|sparse|hybrid)$",
@@ -474,7 +474,7 @@ class GenerateNotesRequestSchema(BaseModel):
     context_optimization: Optional[bool] = None
     mmr: Optional[bool] = None
     mmr_lambda: Optional[float] = Field(None, ge=0.0, le=1.0)
-    context_token_budget: Optional[int] = Field(None, ge=128)
+    context_token_budget: Optional[int] = Field(None, ge=128, le=16000)
     candidate_k: Optional[int] = Field(None, ge=1, le=50)
     adaptive_candidate_pool: Optional[bool] = None
     # Phase 4: Answer generation mode

@@ -86,7 +86,16 @@ if not CORS_ORIGINS:
     CORS_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"]
 
 MAX_FILE_SIZE_MB = _parse_int(os.getenv("MAX_FILE_SIZE_MB", "50"), default=50, min_value=1)
+MAX_PDF_PAGES = _parse_int(os.getenv("MAX_PDF_PAGES", "1500"), default=1500, min_value=1)
+MAX_EXTRACTED_CHARS = _parse_int(os.getenv("MAX_EXTRACTED_CHARS", "5000000"), default=5_000_000, min_value=1000)
 ALLOWED_EXTENSIONS = {".pdf"}
+
+# Phase 9: Single-process sliding-window rate limits (configurable; generous defaults)
+RATE_LIMIT_ENABLED = _parse_bool(os.getenv("RATE_LIMIT_ENABLED", "true"), default=True)
+RATE_LIMIT_UPLOAD_PER_MIN = _parse_int(os.getenv("RATE_LIMIT_UPLOAD_PER_MIN", "30"), default=30, min_value=1)
+RATE_LIMIT_NOTES_PER_MIN = _parse_int(os.getenv("RATE_LIMIT_NOTES_PER_MIN", "20"), default=20, min_value=1)
+RATE_LIMIT_SEARCH_PER_MIN = _parse_int(os.getenv("RATE_LIMIT_SEARCH_PER_MIN", "120"), default=120, min_value=1)
+RATE_LIMIT_WEB_IMAGES_PER_MIN = _parse_int(os.getenv("RATE_LIMIT_WEB_IMAGES_PER_MIN", "40"), default=40, min_value=1)
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"

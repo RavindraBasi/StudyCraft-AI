@@ -10,13 +10,21 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.config import ALLOWED_EXTENSIONS, IMAGES_DIR, MAX_FILE_SIZE_MB, UPLOAD_DIR
+from app.core.config import (
+    ALLOWED_EXTENSIONS,
+    IMAGES_DIR,
+    MAX_FILE_SIZE_MB,
+    RATE_LIMIT_SEARCH_PER_MIN,
+    RATE_LIMIT_UPLOAD_PER_MIN,
+    UPLOAD_DIR,
+)
 from app.core.database import get_db
+from app.core.security import enforce_rate_limit
 from app.models.db_models import (
     ACTIVE_DOCUMENT_STATUSES,
     Document,
@@ -407,10 +415,12 @@ def _safe_cleanup_doc_record(db: Session, doc_id: str) -> None:
 
 @router.post("/upload", response_model=DocumentUploadResponseSchema, status_code=status.HTTP_201_CREATED)
 async def upload_pdf(
+    request: Request,
     response: Response,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
 ):
+    enforce_rate_limit(request, "upload", RATE_LIMIT_UPLOAD_PER_MIN)
     total_t0 = time.perf_counter()
     raw_filename = (file.filename or "").strip()
     safe_filename = Path(raw_filename).name
@@ -1044,9 +1054,11 @@ def get_document_chunks(doc_id: str, db: Session = Depends(get_db)):
 @router.post("/search", response_model=SearchResponseSchema)
 def search_textbook_chunks_post(
     req: SearchRequestSchema,
+    request: Request,
     db: Session = Depends(get_db),
 ):
     """Search textbook chunks using dense, sparse (BM25), or hybrid (RRF) + optional reranking & Phase 3C optimizations."""
+    enforce_rate_limit(request, "search", RATE_LIMIT_SEARCH_PER_MIN)
     try:
         retrieval = retrieve_chunks(
             query=req.query,
@@ -1085,7 +1097,8 @@ def search_textbook_chunks_post(
 
 @router.get("/search", response_model=SearchResponseSchema)
 def search_textbook_chunks_get(
-    query: str = Query(..., min_length=1),
+    request: Request,
+    query: str = Query(..., min_length=1, max_length=1000),
     top_k: int = Query(5, ge=1, le=20),
     document_id: Optional[str] = None,
     strategy: Optional[str] = Query(None, pattern="^(dense|sparse|hybrid)$"),
@@ -1100,6 +1113,7 @@ def search_textbook_chunks_get(
     db: Session = Depends(get_db),
 ):
     """Search endpoint with GET query parameter support."""
+    enforce_rate_limit(request, "search", RATE_LIMIT_SEARCH_PER_MIN)
     try:
         retrieval = retrieve_chunks(
             query=query,

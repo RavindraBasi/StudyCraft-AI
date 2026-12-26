@@ -5,6 +5,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import pymupdf
 import pypdf
 
+from app.core.config import MAX_EXTRACTED_CHARS, MAX_PDF_PAGES
 from app.services.text_cleaning_service import PROCESSING_VERSION
 
 logger = logging.getLogger(__name__)
@@ -48,6 +49,8 @@ def validate_pdf_file(file_path: Path) -> Tuple[bool, str]:
 
         if len(reader.pages) == 0:
             return False, "PDF document contains 0 pages."
+        if len(reader.pages) > MAX_PDF_PAGES:
+            return False, f"PDF exceeds maximum allowed page limit ({len(reader.pages)} > {MAX_PDF_PAGES} pages)."
 
     except Exception as e:
         return False, f"Failed to parse PDF document structure: {str(e)}"
@@ -95,6 +98,7 @@ def extract_pages_from_pdf(file_path: Path) -> List[Dict[str, Any]]:
         reader = pypdf.PdfReader(str(file_path))
         printed_labels = extract_printed_page_labels(reader)
         pages_data: List[Dict[str, Any]] = []
+        total_extracted_chars = 0
         mu_doc: Optional[pymupdf.Document] = None
 
         try:
@@ -122,6 +126,11 @@ def extract_pages_from_pdf(file_path: Path) -> List[Dict[str, Any]]:
                 is_empty = len(raw_text) == 0
                 char_count = len(raw_text)
                 word_count = len(raw_text.split()) if raw_text else 0
+                total_extracted_chars += char_count
+                if total_extracted_chars > MAX_EXTRACTED_CHARS:
+                    raise PDFProcessingError(
+                        f"Extracted textbook text exceeds configured limit ({MAX_EXTRACTED_CHARS} chars)."
+                    )
 
                 pages_data.append({
                     "page_number": page_number,

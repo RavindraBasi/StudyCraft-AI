@@ -2,12 +2,13 @@ import json
 import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
-from app.core.config import STORAGE_DIR
+from app.core.config import RATE_LIMIT_NOTES_PER_MIN, RATE_LIMIT_WEB_IMAGES_PER_MIN, STORAGE_DIR
 from app.core.database import get_db
+from app.core.security import enforce_rate_limit, redact_secrets
 from app.models.db_models import Document, DocumentChunk, DocumentImage
 from app.models.schemas import (
     DocumentImageSchema,
@@ -86,13 +87,15 @@ def _serialize_image_row(img: DocumentImage) -> Dict[str, Any]:
 
 @router.get("/web", response_model=WebImageSearchResponseSchema)
 def search_web_images_endpoint(
-    query: str = Query(..., min_length=1, description="Concept or topic to find educational diagrams for"),
+    request: Request,
+    query: str = Query(..., min_length=1, max_length=250, description="Concept or topic to find educational diagrams for"),
     limit: int = Query(8, ge=1, le=20, description="Max number of images to return")
 ):
     """
     Searches Wikimedia Commons and Wikipedia for high-resolution educational diagrams,
     scientific figures, flowcharts, and illustrations.
     """
+    enforce_rate_limit(request, "web_images", RATE_LIMIT_WEB_IMAGES_PER_MIN)
     try:
         results = fetch_web_educational_images(query=query, limit=limit)
         return {
@@ -239,12 +242,14 @@ def get_image_details_endpoint(
 def explain_image_endpoint(
     image_id: str,
     req: ExplainFigureRequestSchema,
+    request: Request,
     db: Session = Depends(get_db),
 ):
     """
     User-triggered multimodal Gemini explanation for a single textbook figure.
     Requires explicit `consent_external_transfer=true` before transmitting image bytes.
     """
+    enforce_rate_limit(request, "diagram_explain", RATE_LIMIT_NOTES_PER_MIN)
     if not req.consent_external_transfer:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -297,9 +302,9 @@ def explain_image_endpoint(
             use_cache=req.use_cache,
         )
     except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=redact_secrets(str(exc)))
     except GeminiServiceError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+        raise HTTPException(status_code=exc.status_code, detail=redact_secrets(str(exc)))
 
 
 @router.get("/{image_id}/file")

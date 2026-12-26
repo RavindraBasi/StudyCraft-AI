@@ -1,8 +1,10 @@
 import logging
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
+from app.core.config import RATE_LIMIT_NOTES_PER_MIN
 from app.core.database import get_db
+from app.core.security import enforce_rate_limit, redact_secrets
 from app.models.schemas import GenerateNotesRequestSchema, GenerateNotesResponseSchema
 from app.services.notes_service import GeminiServiceError, generate_exam_notes
 
@@ -14,6 +16,7 @@ router = APIRouter(prefix="/notes", tags=["notes"])
 @router.post("/generate", response_model=GenerateNotesResponseSchema, status_code=status.HTTP_200_OK)
 def generate_notes_endpoint(
     req: GenerateNotesRequestSchema,
+    request: Request,
     db: Session = Depends(get_db)
 ):
     """
@@ -22,6 +25,7 @@ def generate_notes_endpoint(
     2. Sends grounded textbook context + topic to Google Gemini.
     3. Returns structured, exam-oriented study notes with exact source page citations.
     """
+    enforce_rate_limit(request, "notes_generate", RATE_LIMIT_NOTES_PER_MIN)
     try:
         notes_data = generate_exam_notes(
             topic=req.topic,
@@ -47,15 +51,16 @@ def generate_notes_endpoint(
     except GeminiServiceError as e:
         raise HTTPException(
             status_code=getattr(e, "status_code", status.HTTP_500_INTERNAL_SERVER_ERROR),
-            detail=str(e)
+            detail=redact_secrets(str(e))
         )
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(e)
+            detail=redact_secrets(str(e))
         )
     except Exception:
-        logger.exception("Unexpected error during note generation for topic=%r", req.topic)
+        # Phase 9: never log raw student questions or API keys in error traces
+        logger.exception("Unexpected error during note generation")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="An unexpected error occurred during note generation. Please try again."
