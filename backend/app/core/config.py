@@ -90,6 +90,14 @@ MAX_PDF_PAGES = _parse_int(os.getenv("MAX_PDF_PAGES", "1500"), default=1500, min
 MAX_EXTRACTED_CHARS = _parse_int(os.getenv("MAX_EXTRACTED_CHARS", "5000000"), default=5_000_000, min_value=1000)
 ALLOWED_EXTENSIONS = {".pdf"}
 
+# Phase 9.1: Verified immutable Hugging Face snapshot SHAs (from local cache used in Phase 1-8 evals)
+HF_PINNED_REVISIONS = {
+    "Xenova/all-MiniLM-L6-v2": "751bff37182d3f1213fa05d7196b954e230abad9",
+    "cross-encoder/ms-marco-MiniLM-L6-v2": "233902d25c440f23af6f7d6e94d2946bac0bee0a",
+    "cross-encoder/nli-deberta-v3-xsmall": "a150876415327c80daeff35ca6f68f5ed8cf5c24",
+    "Xenova/nli-deberta-v3-small": "6bc2a55c7c0f7e2bc68de60bb248e523e2612abb",
+}
+
 # Phase 9: Single-process sliding-window rate limits (configurable; generous defaults)
 RATE_LIMIT_ENABLED = _parse_bool(os.getenv("RATE_LIMIT_ENABLED", "true"), default=True)
 RATE_LIMIT_UPLOAD_PER_MIN = _parse_int(os.getenv("RATE_LIMIT_UPLOAD_PER_MIN", "30"), default=30, min_value=1)

@@ -35,7 +35,10 @@ Never commit `backend\.env` or paste real keys into `.env.example`, documentatio
 
 ## 3. HTTP Hardening Controls Active by Default
 
-- **Static mount restriction:** Only `backend/storage/images` is mounted at `/storage/images`. Raw PDFs (`storage/uploads/`) and ChromaDB (`storage/chromadb/chroma.sqlite3`) are **not** statically exposed.
+- **Static mount & image endpoint restriction:** Only `backend/storage/images` is mounted at `/storage/images`, and `/api/images/{id}/file` enforces canonical containment strictly within `IMAGES_DIR` (rejecting `uploads/*` and `chromadb/*`).
+- **Pinned AI model revisions:** Active Hugging Face models (`Xenova/all-MiniLM-L6-v2`, `cross-encoder/ms-marco-MiniLM-L6-v2`, `cross-encoder/nli-deberta-v3-xsmall`) are pinned to verified immutable 40-char commit SHAs via `HF_PINNED_REVISIONS` in `config.py`.
+- **External API host allow-list:** Outbound diagram searches verify `https://` scheme and host membership in `{"en.wikipedia.org", "commons.wikimedia.org"}` with a `2 MB` payload read cap.
+- **Offline UI fonts:** External Google Fonts `<link>` tags are removed; the UI renders using local native system font stacks.
 - **CORS allow-list:** Only `GET`, `POST`, `DELETE`, `OPTIONS` and headers `Content-Type`, `Accept`, `Authorization`, `X-Request-ID` are allowed.
 - **Security response headers:** Every HTTP response includes `X-Request-ID`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: SAMEORIGIN`, and `Permissions-Policy: camera=(), microphone=(), geolocation=()`.
 - **Safe logging:** Middleware logs method, path, status, latency, and request ID — never query strings, request bodies, student questions, or API keys.

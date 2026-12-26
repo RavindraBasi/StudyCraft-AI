@@ -14,7 +14,7 @@ import chromadb
 from chromadb.api.types import Documents, EmbeddingFunction, Embeddings
 from chromadb.config import Settings
 
-from app.core.config import CHROMA_DIR, EMBEDDING_MAX_SEQ_LENGTH
+from app.core.config import CHROMA_DIR, EMBEDDING_MAX_SEQ_LENGTH, HF_PINNED_REVISIONS
 
 logger = logging.getLogger(__name__)
 
@@ -26,11 +26,17 @@ SPECIAL_TOKENS_COUNT = 2  # [CLS] + [SEP]
 
 
 def _resolve_hf_file(repo_id: str, filename: str) -> str:
-    """Prefer locally cached model files to avoid slow network checks on startup."""
+    """Prefer locally cached pinned model files to avoid slow network checks on startup."""
+    revision = HF_PINNED_REVISIONS.get(repo_id)
     try:
-        return hf_hub_download(repo_id=repo_id, filename=filename, local_files_only=True)
+        return hf_hub_download(
+            repo_id=repo_id,
+            filename=filename,
+            revision=revision,
+            local_files_only=True,
+        )
     except Exception:
-        return hf_hub_download(repo_id=repo_id, filename=filename)
+        return hf_hub_download(repo_id=repo_id, filename=filename, revision=revision)
 
 
 def _load_compiled_tokenizer(max_length: Optional[int] = None):

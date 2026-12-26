@@ -31,20 +31,22 @@ Phase 9 audited application security, LLM/RAG safety, dependency vulnerabilities
 
 ## 2. Verification & Test Evidence Summary
 
+> **Update (Phase 9.1):** See [`PHASE_09_1_RELEASE_VALIDATION_REPORT.md`](PHASE_09_1_RELEASE_VALIDATION_REPORT.md) for final single-run verification (`118/118` pytest, `85.2%` line / `81.5%` branch coverage, `2/2` offline Playwright E2E with `0` console errors, pinned HF model revisions, `B615` eliminated, live `pip-audit`/`npm audit`, and full quiesced backup/restore validation).
+
 | Check | Scope / Command | Exact Result | Notes |
 | --- | --- | --- | --- |
 | Phase 9 baseline (Phases 1–7) | `pytest` (11 suites) | **94 passed, 2 warnings** (`89.54s`) | Verified prior to Phase 9 edits |
 | Phase 9 security + reliability + Phase 1 | `pytest test_phase9_security.py test_phase9_reliability.py test_phase1_stability.py -q` | **28 passed, 2 warnings** (`10.93s`) | Re-run after final `documents.py` & `security.py` edits |
-| Full backend coverage run (Phase 9) | `pytest --cov=app` (13 suites, prior to 2 test-key fixes) | **110 passed, 2 failed, 2 warnings** (`90.67s`) — **`85%` coverage** (`5,824` stmts, `873` miss) | Both failed tests (`test_05`, `test_10`) fixed and verified passing (`12/12` + `6/6` → effective **112/112**; lowest module: `image_service.py` at `54%` due to unmocked live Wikimedia paths) |
+| Full backend regression run (Phase 9.1) | `pytest` (14 suites, `--cov=app --cov-branch`, single isolated run) | **118 passed, 0 failed, 3 warnings** (`184.56s`) | Line: `85.2%` (`4,993/5,859`), Branch: `81.5%` (`1,621/1,990`), Combined: `82%` (prior Phase 9 partial run had `110 passed, 2 failed`, superseded here) |
 | Comprehensive QA suite | `comprehensive_qa_suite.py` (isolated temp storage) | **15/15 PASSED** | `STUDYCRAFT_DISABLE_DOTENV=1` enforced |
-| Backend SAST (`bandit`) | `bandit -r app -ll -q` (`10,077` LOC) | **0 High, 21 Medium, 10 Low** | `B615` unpinned HF downloads, `B608` internal table f-strings (parameterized values), `B310` Wikimedia `urlopen`; `0` `#nosec` suppressions |
-| Backend lint (`ruff`) | `ruff check app --statistics` | **1,115 style/modernization notices** | `571` `UP006`, `328` `UP045`, `80` `UP035`, `47` `BLE001`, `25` `I001`, `19` `B008`, `10` `F401`; zero syntax errors |
-| Backend dependency audit (`pip-audit`) | `pip-audit -r requirements.txt` | **14 advisories in 3 packages** (exit `1`) | `pillow 13.0.0` (`CVE-2026-137940`, unused `ImageMath`), `chromadb 1.5.9` (`PYSEC-2026-311`/`3813`/`3814`/`3815`, unused HTTP server/`SimpleRBAC`), `orjson 3.13.0` (`PYSEC-2026-4403`–`4406`, unfixed upstream) |
-| Frontend lint (`oxlint`) | `npm.cmd run lint` | **0 warnings, 0 errors** (`16` files, `16ms`) | Clean |
-| Frontend production build | `npm.cmd run build` | **Passed in `532 ms`** | `245.27 kB` (`75.75 kB` gzip) entry JS, `69.49 kB` CSS |
-| Frontend dependency audit (`npm audit`) | `npm.cmd audit --json` | **Blocked in offline sandbox** (`ENOTFOUND registry.npmjs.org`) | Prior Phase 8 run recorded **4 low-severity `katex` advisories** (`GHSA-238p-pmpm-9mq7`, CVSS `0`), mitigated by `trust: false` |
-| Tracked-file secret scan | PowerShell regex scan over `git ls-files` | **1 hit caught & remediated (`0` remaining)** | `.env.example:6` sanitized; `HEAD`, `9eae836`, `7754af4` verified `0` matches; `backend/.env` gitignored |
-| Playwright E2E (`frontend/e2e/studycraft.spec.js`) | Isolated `:8012` backend + `:5180` Vite dev server | **1 passed, 1 failed (offline font error only)** (`28.5s`) | Test 2 (`backend unavailable error banner`) **passed**. Test 1 passed **all** functional, upload-rejection, duplicate, 7-mode, dense/sparse/hybrid search, Markdown+KaTeX, Light theme, Lightbox consent, 6-viewport responsive, **XSS (`{ executed: false, scriptTags: 0, jsLinks: 0 }`)**, **429 question preservation**, and delete assertions; failed solely on `unexpectedErrors` containing `net::ERR_NAME_NOT_RESOLVED` from Google Fonts inside offline sandbox. |
+| Backend SAST (`bandit`) | `bandit -r app -ll -q` (`10,154` LOC) | **0 High, 15 Medium, 10 Low** | All `6` `B615` eliminated via `HF_PINNED_REVISIONS`; remaining: `13` `B608` (static allowlisted SQL), `2` `B310` (host-allowlisted Wikimedia HTTPS) |
+| Backend lint (`ruff`) | `ruff check app --statistics` | **1,109 style/modernization notices** | Zero syntax errors |
+| Backend dependency audit (`pip-audit`) | `pip-audit -r requirements.txt` (live) | **14 advisory entries in 3 packages**, `"fixes": []` | `pillow 13.0.0` (unused `ImageMath`), `chromadb 1.5.9` (unused HTTP server/`SimpleRBAC`), `orjson 3.13.0` (unfixed upstream) |
+| Frontend lint (`oxlint`) | `npm.cmd run lint` | **0 warnings, 0 errors** (`16` files, `18ms`) | Clean |
+| Frontend production build | `npm.cmd run build` | **Passed in `557 ms`** | `index.html` `0.50 kB` (Google Fonts removed), `245.27 kB` (`75.75 kB` gzip) entry JS |
+| Frontend dependency audit (`npm audit`) | `npm.cmd audit --json` (live) | **4 low, 0 moderate, 0 high, 0 critical** | `GHSA-238p-pmpm-9mq7` (nested `katex <0.18.2`); fix requires breaking downgrade; mitigated by `trust: false` |
+| Tracked-file, dist, docs & history secret scan | Safe regex scan (no values printed) | **`0` matches** | `158` tracked, `10` dist, `31` docs/eval, `16` git commits clean |
+| Playwright E2E (`frontend/e2e/studycraft.spec.js`) | Isolated `:8013` backend + `:5181` Vite dev server | **2 passed (`57.2s`), `0` console errors** | Google Fonts removed; all functional, XSS, `429`, responsive, and offline-error assertions pass |
 
 ---
 

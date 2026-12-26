@@ -5,11 +5,11 @@ StudyCraft AI stores persistent user data locally in SQLite, uploaded/extracted 
 ## 1. What Is Backed Up vs Excluded
 
 **Included:**
-- SQLite database (`sqlite.db`) via Python's online `sqlite3.Connection.backup()` API (consistent even if the app is running)
-- `storage/uploads/` (original PDF textbooks)
-- `storage/images/` (extracted raster & vector figures)
-- `storage/chromadb/` (persistent vector store; rebuildable from SQLite if desired, included for fast recovery)
-- `manifest.json` (UTC timestamp, file count, byte sizes, SHA-256 checksum for every file)
+- SQLite database (`sqlite.db`) via Python's online `sqlite3.Connection.backup()` API + `PRAGMA integrity_check`
+- `storage/chromadb/chroma.sqlite3` via Python's online `sqlite3.Connection.backup()` API + `PRAGMA integrity_check` (skipping transient `-wal`/`-shm` sidecars)
+- `storage/uploads/` (original PDF textbooks) and `storage/images/` (extracted raster & vector figures)
+- `storage/chromadb/` HNSW segment files (for cross-store consistency across SQLite, Chroma segments, and filesystem assets, **stop the backend first** and pass `quiesced=True`)
+- `manifest.json` (UTC timestamp, `consistency_mode`, `sqlite_integrity`, file count, SHA-256 checksum for every file)
 
 **Explicitly excluded (secrets):**
 - `.env`, `.env.*`, `*.key`, `*.pem` (never copied into backup archives)
@@ -69,7 +69,8 @@ To perform a live cutover after verifying the isolated restore:
 
 ## 5. Automated Verification Evidence
 
-[`backend/tests/test_phase9_reliability.py`](../../backend/tests/test_phase9_reliability.py) verifies:
+[`backend/tests/test_phase9_reliability.py`](../../backend/tests/test_phase9_reliability.py) and [`backend/tests/test_phase9_1_validation.py`](../../backend/tests/test_phase9_1_validation.py) verify:
 - `.env` and secret files are excluded from backups.
 - `manifest.json` SHA-256 checks pass on intact backups and **fail** on tampered files.
-- `restore_backup_isolated()` restores consistent SQLite tables and storage files to a clean target directory without modifying live data.
+- `sqlite.db` and `chroma.sqlite3` pass `PRAGMA integrity_check`.
+- `restore_backup_isolated()` restores consistent document, page, chunk, figure, sparse FTS5, and ChromaDB dense/figure counts **and** working search to a clean target directory without modifying live data.

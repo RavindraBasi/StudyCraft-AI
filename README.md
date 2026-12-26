@@ -17,6 +17,7 @@ StudyCraft AI is a textbook-grounded, RAG-powered academic study assistant. Uplo
 > * [`docs/PHASE_08_UI_UX_REPORT.md`](docs/PHASE_08_UI_UX_REPORT.md)
 > * [`docs/PHASE_08_UX_MOCKUP.md`](docs/PHASE_08_UX_MOCKUP.md)
 > * [`docs/PHASE_09_SECURITY_HARDENING_REPORT.md`](docs/PHASE_09_SECURITY_HARDENING_REPORT.md)
+> * [`docs/PHASE_09_1_RELEASE_VALIDATION_REPORT.md`](docs/PHASE_09_1_RELEASE_VALIDATION_REPORT.md)
 > * [`docs/TEST_CASE_DOCUMENT.md`](docs/TEST_CASE_DOCUMENT.md)
 > * [`SECURITY.md`](SECURITY.md) | [`docs/security/THREAT_MODEL.md`](docs/security/THREAT_MODEL.md) | [`docs/security/SECURITY_RISK_REGISTER.md`](docs/security/SECURITY_RISK_REGISTER.md) | [`docs/security/SECURE_CONFIGURATION.md`](docs/security/SECURE_CONFIGURATION.md) | [`docs/security/BACKUP_AND_RECOVERY.md`](docs/security/BACKUP_AND_RECOVERY.md)
 
@@ -131,7 +132,7 @@ Open `http://localhost:5173` in your browser.
 cd backend
 $env:STUDYCRAFT_DISABLE_DOTENV = "1"
 $env:GEMINI_API_KEY = ""
-.\venv\Scripts\python.exe -m pytest tests\test_phase1_stability.py tests\test_phase2a_document_management.py tests\test_phase2b_text_processing.py tests\test_phase2c_chunking.py tests\test_phase3a_hybrid_retrieval.py tests\test_phase3b_reranking.py tests\test_phase3c_context_optimization.py tests\test_phase4_notes_generation.py tests\test_phase5_citation_verification.py tests\test_phase6_visual_intelligence.py tests\test_phase7_evaluation.py tests\test_phase9_security.py tests\test_phase9_reliability.py -v
+.\venv\Scripts\python.exe -m pytest tests\test_phase1_stability.py tests\test_phase2a_document_management.py tests\test_phase2b_text_processing.py tests\test_phase2c_chunking.py tests\test_phase3a_hybrid_retrieval.py tests\test_phase3b_reranking.py tests\test_phase3c_context_optimization.py tests\test_phase4_notes_generation.py tests\test_phase5_citation_verification.py tests\test_phase6_visual_intelligence.py tests\test_phase7_evaluation.py tests\test_phase9_security.py tests\test_phase9_reliability.py tests\test_phase9_1_validation.py --cov=app --cov-branch -v
 ```
 
 ### Security & Static Analysis (Phase 9)

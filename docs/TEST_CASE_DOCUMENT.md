@@ -8,13 +8,13 @@
 
 | Metric | Value |
 | --- | --- |
-| Total Consolidated Test Cases Documented (Part B) | **42** |
+| Total Consolidated Test Cases Documented (Part B) | **46** |
 | High-Value Scenarios (Part A) | **12** |
-| Automated Backend Suites Passing | **13 suites** (`94` Phase 1–7 baseline + `12` Phase 9 security + `6` Phase 9 reliability = **`112` effective**; final full combined re-run recommended before tagging release) |
-| Last Full Coverage Run | `85%` (`5,824` statements, `873` missed) |
+| Automated Backend Suites Passing (Single Run) | **14 suites (`118 passed, 0 failed, 0 skipped, 3 warnings`, `184.56s`)** |
+| Line / Branch / Combined Coverage | **`85.2%` line (`4,993/5,859`), `81.5%` branch (`1,621/1,990`), `82%` combined** |
 | Comprehensive QA Script (`comprehensive_qa_suite.py`) | **`15/15 PASSED`** |
-| Playwright Browser E2E (`studycraft.spec.js`) | `1 passed, 1 failed` (sole failure: offline `fonts.googleapis.com` `net::ERR_NAME_NOT_RESOLVED`; all functional/XSS/429/responsive assertions passed) |
-| Open Defects / Risks Logged (Part C) | **6** (1 High pending user key rotation, 2 Medium, 3 Low) |
+| Playwright Browser E2E (`studycraft.spec.js`) | **`2 passed (57.2s)`, `0` unexpected console errors offline** |
+| Open Defects / Risks Logged (Part C) | **5** (1 High pending user key rotation, 1 Medium, 3 Low) |
 
 ---
 
@@ -66,7 +66,7 @@
 | TC-E2E-02 | 9 | Security UX | Mocked `<script>`, `onerror`, `javascript:` link rendered safely without execution | E2E | Pass | `studycraft.spec.js` (`{ executed: false, scriptTags: 0, jsLinks: 0 }`) |
 | TC-E2E-03 | 9 | Error UX | Mocked `429` error displays banner & preserves student question | E2E | Pass | `studycraft.spec.js` |
 | TC-E2E-04 | 9 | Offline UX | Backend unreachable shows connection error banner | E2E | Pass | `studycraft.spec.js` (test 2 passed) |
-| TC-E2E-05 | 9 | Console Cleanliness | Zero unexpected browser console errors | E2E | **Fail (Env)** | `net::ERR_NAME_NOT_RESOLVED` from Google Fonts in offline sandbox |
+| TC-E2E-05 | 9.1 | Console Cleanliness | Zero unexpected browser console errors offline | E2E | **Pass** | Google Fonts removed; `2 passed (57.2s)`, `0` errors |
 | TC-SEC-01 | 9 | Static Mount | `/storage/uploads/*` & `/storage/chromadb/*` return `404`; `/storage/images/*` allowed | Automated + E2E | Pass | `test_phase9_security.py` |
 | TC-SEC-02 | 9 | Headers & CORS | Security headers present; wildcard CORS disallowed; explicit methods/headers | Automated | Pass | `test_phase9_security.py` |
 | TC-SEC-03 | 9 | Path Traversal | `resolve_contained_path()` rejects `../`, absolute paths, null bytes | Automated | Pass | `test_phase9_security.py` |
@@ -83,8 +83,13 @@
 | TC-REL-02 | 9 | Backup | Online SQLite backup excludes `.env`/`.key`/`.pem` & writes SHA-256 manifest | Automated | Pass | `test_phase9_reliability.py` |
 | TC-REL-03 | 9 | Restore | Tampered backup fails verification; intact backup restores to isolated target dir | Automated | Pass | `test_phase9_reliability.py` |
 | TC-REL-04 | 9 | Graceful Degrade | Corrupt ONNX NLI model returns `unavailable` (never `unsupported`); concurrent health OK | Automated | Pass | `test_phase9_reliability.py` |
+| TC-SEC-13 | 9.1 | Symlink Escape | `resolve_contained_path()` rejects symlink/junction escape outside root | Automated | Pass | `test_phase9_1_validation.py::test_01` |
+| TC-SEC-14 | 9.1 | Image Isolation | `_resolve_secure_image_path()` blocks `uploads/*.pdf` & `chromadb/chroma.sqlite3` | Automated | Pass | `test_phase9_1_validation.py::test_02` |
+| TC-SEC-15 | 9.1 | Backend Consent | `POST /api/images/{id}/explain` rejects `consent_external_transfer=false` (`400`) | Automated | Pass | `test_phase9_1_validation.py::test_03` |
+| TC-SEC-16 | 9.1 | Model Pinning | `HF_PINNED_REVISIONS` maps all 3 active repos to 40-char immutable SHAs | Automated | Pass | `test_phase9_1_validation.py::test_04` |
+| TC-REL-05 | 9.1 | Cross-Store Restore | Quiesced backup & restore preserves SQLite, FTS5, ChromaDB counts & search | Automated | Pass | `test_phase9_1_validation.py::test_06` |
 
-*(Additional manual/external tests not run in Phase 9: live `npm audit` against npm registry (`Blocked` offline); live external Gemini multi-turn stress test (`Not Run` to avoid unnecessary paid calls); multi-user penetration test (`Not Applicable / Blocked` — no auth exists).)*
+*(Additional manual/external tests not run in Phase 9.1: live external Gemini smoke test (`Not Run` awaiting explicit key rotation confirmation & API authorization); real-textbook human grading (`Not Run`); multi-user penetration test (`Not Applicable / Blocked` — no auth exists).)*
 
 ---
 
@@ -96,5 +101,5 @@
 | **DEF-02** | **High** | `backend/app/main.py` | `/storage` static mount exposed raw uploaded PDFs & `chroma.sqlite3` | **Fixed** | Restricted mount to `/storage/images` only (`test_phase9_security.py`). |
 | **DEF-03** | **Medium** | `orjson 3.13.0` | Upstream advisories `PYSEC-2026-4403`–`4406` have no upstream fix yet | **Open (Monitoring)** | Documented in risk register; monitor PyPI for patched release. |
 | **DEF-04** | **Medium** | `frontend/src/index.css` | Lightbox zoom label `100%` tight spacing (from Phase 8) | **Fixed** | Increased `min-width` & gap; verified in `06_lightbox_consent_gate.png`. |
-| **DEF-05** | **Low** | `frontend/index.html` | Google Fonts stylesheet logs `ERR_NAME_NOT_RESOLVED` when completely offline | **Open** | Fallback system font renders cleanly; self-hosting fonts recommended later. |
-| **DEF-06** | **Low** | Backend warnings | `asyncio.iscoroutinefunction` (ChromaDB telemetry) & `HTTP_413_REQUEST_ENTITY_TOO_LARGE` deprecation warning | **Open** | Non-blocking deprecation warnings; documented without suppression. |
+| **DEF-05** | **Low** | `frontend/index.html` | Google Fonts stylesheet logged `ERR_NAME_NOT_RESOLVED` when completely offline | **Fixed (Phase 9.1)** | Removed external `<link>` tags; system font stack verified (`0` console errors in Playwright). |
+| **DEF-06** | **Low** | Backend warnings | `asyncio.iscoroutinefunction` (ChromaDB), `fitz` deprecation (`test_phase9_1_validation.py`), `HTTP_413_REQUEST_ENTITY_TOO_LARGE` | **Open** | Non-blocking deprecation warnings; documented without suppression. |

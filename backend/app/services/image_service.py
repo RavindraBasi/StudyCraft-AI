@@ -157,6 +157,15 @@ def extract_images_from_pdf(
         return extracted_images
 
 
+_ALLOWED_EXTERNAL_API_HOSTS = {"en.wikipedia.org", "commons.wikimedia.org"}
+
+
+def _assert_allowed_api_url(url: str) -> None:
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or parsed.hostname not in _ALLOWED_EXTERNAL_API_HOSTS:
+        raise ValueError(f"Blocked disallowed external API host or scheme: {parsed.scheme}://{parsed.hostname}")
+
+
 def _is_safe_external_url(url: Optional[str]) -> bool:
     if not url or not isinstance(url, str):
         return False
@@ -195,6 +204,7 @@ def fetch_web_educational_images(query: str, limit: int = 8) -> List[Dict[str, A
             headers={"User-Agent": "StudyCraftAI-AcademicAssistant/1.0 (academic-diagram-helper)"}
         )
 
+        _assert_allowed_api_url(wiki_url)
         with urllib.request.urlopen(req, timeout=6) as response:
             raw_payload = response.read(MAX_EXTERNAL_JSON_BYTES + 1)
             if len(raw_payload) > MAX_EXTERNAL_JSON_BYTES:
@@ -264,6 +274,7 @@ def fetch_web_educational_images(query: str, limit: int = 8) -> List[Dict[str, A
                 headers={"User-Agent": "StudyCraftAI-AcademicAssistant/1.0 (academic-diagram-helper)"}
             )
 
+            _assert_allowed_api_url(commons_url)
             with urllib.request.urlopen(req_commons, timeout=6) as response:
                 raw_payload_c = response.read(MAX_EXTERNAL_JSON_BYTES + 1)
                 if len(raw_payload_c) > MAX_EXTERNAL_JSON_BYTES:

@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
-from app.core.config import RATE_LIMIT_NOTES_PER_MIN, RATE_LIMIT_WEB_IMAGES_PER_MIN, STORAGE_DIR
+from app.core.config import IMAGES_DIR, RATE_LIMIT_NOTES_PER_MIN, RATE_LIMIT_WEB_IMAGES_PER_MIN, STORAGE_DIR
 from app.core.database import get_db
 from app.core.security import enforce_rate_limit, redact_secrets
 from app.models.db_models import Document, DocumentChunk, DocumentImage
@@ -36,10 +36,16 @@ _MEDIA_TYPE_MAP = {
 
 
 def _resolve_secure_image_path(rel_path: str) -> Optional[Path]:
+    if not rel_path or not isinstance(rel_path, str) or "\x00" in rel_path:
+        return None
+    raw = Path(rel_path)
+    if raw.is_absolute():
+        return None
     storage_root = STORAGE_DIR.resolve()
-    file_path = (storage_root / rel_path).resolve()
+    images_root = IMAGES_DIR.resolve()
+    file_path = (storage_root / raw).resolve()
     try:
-        file_path.relative_to(storage_root)
+        file_path.relative_to(images_root)
     except ValueError:
         return None
     return file_path if file_path.exists() and file_path.is_file() else None
@@ -104,7 +110,7 @@ def search_web_images_endpoint(
             "results": results
         }
     except Exception:
-        logger.exception("Failed to fetch web educational diagrams for query=%r", query)
+        logger.exception("Failed to fetch web educational diagrams")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to fetch web educational diagrams. Please try again later."

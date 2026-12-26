@@ -10,6 +10,7 @@ See:
 - [`docs/security/SECURE_CONFIGURATION.md`](docs/security/SECURE_CONFIGURATION.md)
 - [`docs/security/BACKUP_AND_RECOVERY.md`](docs/security/BACKUP_AND_RECOVERY.md)
 - [`docs/PHASE_09_SECURITY_HARDENING_REPORT.md`](docs/PHASE_09_SECURITY_HARDENING_REPORT.md)
+- [`docs/PHASE_09_1_RELEASE_VALIDATION_REPORT.md`](docs/PHASE_09_1_RELEASE_VALIDATION_REPORT.md)
 
 ## Reporting a Vulnerability
 

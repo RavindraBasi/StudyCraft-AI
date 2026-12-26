@@ -34,6 +34,7 @@ from huggingface_hub import hf_hub_download
 
 from app.core.config import (
     CITATION_VERIFICATION_ENABLED,
+    HF_PINNED_REVISIONS,
     MAX_VERIFICATION_CLAIMS,
     NLI_BATCH_SIZE,
     NLI_CONTRADICTION_THRESHOLD,
@@ -56,13 +57,19 @@ _cached_key: Optional[Tuple[str, str]] = None
 
 
 def _resolve_hf_file(repo_id: str, filename: str) -> str:
+    revision = HF_PINNED_REVISIONS.get(repo_id)
     try:
-        return hf_hub_download(repo_id=repo_id, filename=filename, local_files_only=True)
+        return hf_hub_download(
+            repo_id=repo_id,
+            filename=filename,
+            revision=revision,
+            local_files_only=True,
+        )
     except Exception:
         disable_dl = os.getenv("STUDYCRAFT_DISABLE_MODEL_DOWNLOAD", "").strip().lower() in ("1", "true", "yes")
         if disable_dl:
             raise RuntimeError(f"NLI model file '{repo_id}/{filename}' is not cached locally.")
-        return hf_hub_download(repo_id=repo_id, filename=filename)
+        return hf_hub_download(repo_id=repo_id, filename=filename, revision=revision)
 
 
 def _softmax(logits: np.ndarray) -> np.ndarray:

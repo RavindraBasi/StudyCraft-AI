@@ -29,6 +29,7 @@ import tokenizers
 from huggingface_hub import hf_hub_download
 
 from app.core.config import (
+    HF_PINNED_REVISIONS,
     RERANKER_BATCH_SIZE,
     RERANKER_MAX_SEQ_LENGTH,
     RERANKER_MODEL,
@@ -48,16 +49,22 @@ _cached_key: Optional[Tuple[str, str]] = None
 
 
 def _resolve_hf_file(repo_id: str, filename: str, local_only_fallback: bool = True) -> str:
-    """Resolve model file from local Hugging Face cache first, then download if allowed."""
+    """Resolve pinned model file from local Hugging Face cache first, then download if allowed."""
+    revision = HF_PINNED_REVISIONS.get(repo_id)
     try:
-        return hf_hub_download(repo_id=repo_id, filename=filename, local_files_only=True)
+        return hf_hub_download(
+            repo_id=repo_id,
+            filename=filename,
+            revision=revision,
+            local_files_only=True,
+        )
     except Exception:
         if not local_only_fallback:
             raise
         disable_dl = os.getenv("STUDYCRAFT_DISABLE_MODEL_DOWNLOAD", "").strip().lower() in ("1", "true", "yes")
         if disable_dl:
             raise RuntimeError(f"Reranker model file '{repo_id}/{filename}' is not cached locally.")
-        return hf_hub_download(repo_id=repo_id, filename=filename)
+        return hf_hub_download(repo_id=repo_id, filename=filename, revision=revision)
 
 
 def _load_no_trunc_tokenizer(repo_id: str) -> tokenizers.Tokenizer:
