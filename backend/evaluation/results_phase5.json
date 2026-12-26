@@ -1,0 +1,337 @@
+{
+  "dataset": {
+    "total_examples": 120,
+    "dev_count": 60,
+    "test_count": 60,
+    "label_distribution": {
+      "supported": 40,
+      "unsupported": 40,
+      "contradicted": 40
+    },
+    "note": "Synthetic 120-example balanced academic benchmark (no real textbook PDFs bundled)."
+  },
+  "model": {
+    "name": "cross-encoder/nli-deberta-v3-xsmall",
+    "onnx_file": "onnx/model_quint8_avx2.onnx",
+    "size_bytes": 87377068,
+    "id2label": {
+      "0": "contradiction",
+      "1": "entailment",
+      "2": "neutral"
+    },
+    "cold_start_ms": 1359.05,
+    "load_only_ms": 1325.96
+  },
+  "dev_tuning": {
+    "tuned_entailment_threshold": 0.45,
+    "tuned_contradiction_threshold": 0.6,
+    "dev_macro_f1": 0.6972
+  },
+  "test_comparison": {
+    "A_source_id_only": {
+      "samples": 60,
+      "accuracy": 0.3333,
+      "macro_precision": 0.1111,
+      "macro_recall": 0.3333,
+      "macro_f1": 0.1667,
+      "false_supported_rate": 1.0,
+      "false_unsupported_rate": 0.0,
+      "per_class": {
+        "supported": {
+          "precision": 0.3333,
+          "recall": 1.0,
+          "f1": 0.5
+        },
+        "unsupported": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0
+        },
+        "contradicted": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0
+        }
+      },
+      "confusion_matrix": {
+        "supported": {
+          "supported": 20,
+          "unsupported": 0,
+          "contradicted": 0
+        },
+        "unsupported": {
+          "supported": 20,
+          "unsupported": 0,
+          "contradicted": 0
+        },
+        "contradicted": {
+          "supported": 20,
+          "unsupported": 0,
+          "contradicted": 0
+        }
+      }
+    },
+    "B_lexical_overlap": {
+      "samples": 60,
+      "accuracy": 0.3833,
+      "macro_precision": 0.2686,
+      "macro_recall": 0.3833,
+      "macro_f1": 0.2567,
+      "false_supported_rate": 0.1,
+      "false_unsupported_rate": 0.85,
+      "per_class": {
+        "supported": {
+          "precision": 0.4286,
+          "recall": 0.15,
+          "f1": 0.2222
+        },
+        "unsupported": {
+          "precision": 0.3774,
+          "recall": 1.0,
+          "f1": 0.5479
+        },
+        "contradicted": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0
+        }
+      },
+      "confusion_matrix": {
+        "supported": {
+          "supported": 3,
+          "unsupported": 17,
+          "contradicted": 0
+        },
+        "unsupported": {
+          "supported": 0,
+          "unsupported": 20,
+          "contradicted": 0
+        },
+        "contradicted": {
+          "supported": 4,
+          "unsupported": 16,
+          "contradicted": 0
+        }
+      }
+    },
+    "C_local_onnx_nli": {
+      "samples": 60,
+      "accuracy": 0.7333,
+      "macro_precision": 0.7603,
+      "macro_recall": 0.7333,
+      "macro_f1": 0.7236,
+      "false_supported_rate": 0.025,
+      "false_unsupported_rate": 0.45,
+      "per_class": {
+        "supported": {
+          "precision": 0.9167,
+          "recall": 0.55,
+          "f1": 0.6875
+        },
+        "unsupported": {
+          "precision": 0.65,
+          "recall": 0.65,
+          "f1": 0.65
+        },
+        "contradicted": {
+          "precision": 0.7143,
+          "recall": 1.0,
+          "f1": 0.8333
+        }
+      },
+      "confusion_matrix": {
+        "supported": {
+          "supported": 11,
+          "unsupported": 7,
+          "contradicted": 2
+        },
+        "unsupported": {
+          "supported": 1,
+          "unsupported": 13,
+          "contradicted": 6
+        },
+        "contradicted": {
+          "supported": 0,
+          "unsupported": 0,
+          "contradicted": 20
+        }
+      }
+    }
+  },
+  "latency_ms": {
+    "test_60_pairs_batch8_total_ms": 1120.27,
+    "test_per_claim_batch8_avg_ms": 18.67,
+    "single_claim_median_ms": 24.18,
+    "single_claim_p95_ms": 26.73,
+    "single_claim_samples": 20
+  },
+  "sample_predictions": [
+    {
+      "domain": "net",
+      "gold": "supported",
+      "pred": "unsupported",
+      "premise": "ARP broadcasts a request to discover the 48-bit MAC address corresponding to a local IPv4 address.",
+      "hypothesis": "ARP finds the link-layer MAC address for an IPv4 address on a LAN.",
+      "probs": {
+        "contradiction": 0.0023,
+        "entailment": 0.0184,
+        "neutral": 0.9793
+      }
+    },
+    {
+      "domain": "os",
+      "gold": "supported",
+      "pred": "supported",
+      "premise": "A microkernel moves filesystems and device drivers into isolated user-space server processes.",
+      "hypothesis": "Microkernels run device drivers in user space rather than inside kernel space.",
+      "probs": {
+        "contradiction": 0.0065,
+        "entailment": 0.899,
+        "neutral": 0.0945
+      }
+    },
+    {
+      "domain": "os",
+      "gold": "unsupported",
+      "pred": "unsupported",
+      "premise": "Priority inheritance elevates a low-priority lock holder to break priority inversion.",
+      "hypothesis": "The Mars Pathfinder spacecraft experienced priority inversion in 1997.",
+      "probs": {
+        "contradiction": 0.0111,
+        "entailment": 0.0004,
+        "neutral": 0.9885
+      }
+    }
+  ],
+  "live_e2e_verification": {
+    "live_verified": true,
+    "runs": [
+      {
+        "mode": "concept",
+        "topic": "Self-Attention scaling factor",
+        "gemini_model": "gemini-3.5-flash-lite",
+        "generation_ms": 3224.92,
+        "token_usage": {
+          "input_tokens": 561,
+          "output_tokens": 813,
+          "total_tokens": 1374,
+          "source": "provider_reported"
+        },
+        "verification_status": "completed",
+        "verification_ms": 414.13,
+        "summary": {
+          "total_extracted_claims": 20,
+          "verifiable_factual_claims": 16,
+          "unparseable_claims": 0,
+          "extraction_coverage_pct": 100.0,
+          "claims_with_citations": 8,
+          "claims_without_citations": 8,
+          "valid_citation_ids_count": 8,
+          "invalid_citation_ids_count": 0,
+          "supported_claims": 1,
+          "partially_supported_claims": 0,
+          "unsupported_claims": 4,
+          "contradicted_claims": 3,
+          "uncertain_claims": 0,
+          "missing_citation_claims": 8,
+          "invalid_citation_claims": 0,
+          "unverifiable_claims": 4,
+          "unavailable_claims": 0,
+          "skipped_due_to_limit": 0,
+          "citation_validity": 1.0,
+          "citation_completeness": 0.5,
+          "citation_precision": 0.125,
+          "claim_support_rate": 0.125,
+          "contradiction_rate": 0.375,
+          "verification_coverage": 0.5,
+          "disclaimer": "Estimated NLI-based entailment metrics over retrieved context; not guaranteed factual accuracy."
+        },
+        "preview": "## Simple Explanation\nThe self-attention scaling factor is a mathematical adjustment used in the self-attention mechanism. It involves dividing the dot product of the query ($Q$) and key ($K$) matrices by the square root of the key dimension ($\\sqrt{d_k}$) before applying the softmax function. This prevents the values inside the softmax function fr"
+      },
+      {
+        "mode": "revision",
+        "topic": "Transport Layer TCP & UDP Revision",
+        "gemini_model": "gemini-3.5-flash-lite",
+        "generation_ms": 3718.37,
+        "token_usage": {
+          "input_tokens": 859,
+          "output_tokens": 660,
+          "total_tokens": 1519,
+          "source": "provider_reported"
+        },
+        "verification_status": "completed",
+        "verification_ms": 862.31,
+        "summary": {
+          "total_extracted_claims": 17,
+          "verifiable_factual_claims": 17,
+          "unparseable_claims": 1,
+          "extraction_coverage_pct": 94.4,
+          "claims_with_citations": 16,
+          "claims_without_citations": 1,
+          "valid_citation_ids_count": 17,
+          "invalid_citation_ids_count": 0,
+          "supported_claims": 14,
+          "partially_supported_claims": 1,
+          "unsupported_claims": 1,
+          "contradicted_claims": 0,
+          "uncertain_claims": 0,
+          "missing_citation_claims": 1,
+          "invalid_citation_claims": 0,
+          "unverifiable_claims": 0,
+          "unavailable_claims": 0,
+          "skipped_due_to_limit": 0,
+          "citation_validity": 1.0,
+          "citation_completeness": 0.9412,
+          "citation_precision": 0.9375,
+          "claim_support_rate": 0.875,
+          "contradiction_rate": 0.0,
+          "verification_coverage": 0.9412,
+          "disclaimer": "Estimated NLI-based entailment metrics over retrieved context; not guaranteed factual accuracy."
+        },
+        "preview": "## Key Definitions\n* **TCP Flow Control**: Mechanism that prevents a fast sender from overflowing a slow receiver's finite socket buffer [net_12].\n* **TCP Congestion Control**: Mechanism that protects intermediate network routers from queue collapse rather than the receiver buffer [net_13].\n* **AIMD (Additive Increase Multiplicative Decrease)**: Co"
+      },
+      {
+        "mode": "comparison",
+        "topic": "Compare TLB and Linux io_uring (partial evidence)",
+        "gemini_model": "gemini-3.5-flash-lite",
+        "generation_ms": 1603.77,
+        "token_usage": {
+          "input_tokens": 559,
+          "output_tokens": 480,
+          "total_tokens": 1039,
+          "source": "provider_reported"
+        },
+        "verification_status": "completed",
+        "verification_ms": 300.92,
+        "summary": {
+          "total_extracted_claims": 15,
+          "verifiable_factual_claims": 8,
+          "unparseable_claims": 2,
+          "extraction_coverage_pct": 80.0,
+          "claims_with_citations": 6,
+          "claims_without_citations": 2,
+          "valid_citation_ids_count": 6,
+          "invalid_citation_ids_count": 0,
+          "supported_claims": 2,
+          "partially_supported_claims": 2,
+          "unsupported_claims": 1,
+          "contradicted_claims": 1,
+          "uncertain_claims": 0,
+          "missing_citation_claims": 2,
+          "invalid_citation_claims": 0,
+          "unverifiable_claims": 7,
+          "unavailable_claims": 0,
+          "skipped_due_to_limit": 0,
+          "citation_validity": 1.0,
+          "citation_completeness": 0.75,
+          "citation_precision": 0.6667,
+          "claim_support_rate": 0.3333,
+          "contradiction_rate": 0.1667,
+          "verification_coverage": 0.75,
+          "disclaimer": "Estimated NLI-based entailment metrics over retrieved context; not guaranteed factual accuracy."
+        },
+        "preview": "## Definitions\n\n*   **Translation Lookaside Buffer (TLB):** The TLB is a fast associative hardware cache located in the Memory Management Unit (MMU) that stores recent virtual-to-physical page translations to avoid multi-level RAM page-table walks (os_26, page 26).\n*   **Linux io_uring:** [Not covered in provided excerpts]\n\n## Comparison Table\n\n| C"
+      }
+    ]
+  }
+}

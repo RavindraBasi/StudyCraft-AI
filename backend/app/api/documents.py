@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
+from fastapi.responses import FileResponse
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -1107,6 +1108,47 @@ def search_textbook_chunks_get(
 def list_documents(db: Session = Depends(get_db)):
     """Retrieve all uploaded documents with lightweight metadata and quality stats (no page bodies)."""
     return db.query(Document).order_by(Document.created_at.desc()).all()
+
+
+from app.services.pdf_highlight_service import locate_evidence_on_pdf_page, resolve_secure_pdf_path
+
+
+@router.get("/{doc_id}/pdf")
+def serve_document_pdf(doc_id: str, db: Session = Depends(get_db)):
+    """Securely serve a stored textbook PDF strictly within configured UPLOAD_DIR."""
+    pdf_path = resolve_secure_pdf_path(doc_id, upload_dir=UPLOAD_DIR)
+    if pdf_path is None:
+        raise HTTPException(status_code=404, detail="PDF file not found.")
+    doc = db.query(Document).filter(Document.id == doc_id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found.")
+    safe_name = Path(doc.filename).name.replace('"', "")
+    return FileResponse(
+        path=str(pdf_path),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="{safe_name}"'},
+    )
+
+
+@router.get("/{doc_id}/pages/{page_number}/highlight")
+def highlight_document_page_evidence(
+    doc_id: str,
+    page_number: int,
+    text: str = Query(..., min_length=1, max_length=600),
+    db: Session = Depends(get_db),
+):
+    """Locate cited passage coordinates on a physical 1-indexed PDF page using PyMuPDF."""
+    if resolve_secure_pdf_path(doc_id, upload_dir=UPLOAD_DIR) is None:
+        raise HTTPException(status_code=404, detail="PDF file not found.")
+    doc = db.query(Document).filter(Document.id == doc_id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found.")
+    return locate_evidence_on_pdf_page(
+        doc_id=doc_id,
+        page_number=page_number,
+        evidence_text=text,
+        upload_dir=UPLOAD_DIR,
+    )
 
 
 @router.get("/{doc_id}", response_model=DocumentDetailSchema)

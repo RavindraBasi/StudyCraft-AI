@@ -447,6 +447,11 @@ class GenerateNotesRequestSchema(BaseModel):
         pattern="^(standard|exam_2|exam_5|exam_10|concept|revision|comparison)$",
         description="Answer mode: standard, exam_2, exam_5, exam_10, concept, revision, comparison",
     )
+    # Phase 5: Optional claim-level NLI citation verification
+    verify_citations: Optional[bool] = Field(
+        None,
+        description="Enable/disable local ONNX NLI claim-level citation verification",
+    )
 
 
 class SourceReferenceSchema(BaseModel):
@@ -516,6 +521,8 @@ class GenerateNotesResponseSchema(BaseModel):
     partial_evidence: bool = False
     partial_evidence_warning: Optional[str] = None
     injection_warning: bool = False
+    # Phase 5: Claim-level citation verification results
+    citation_verification: Optional[Dict[str, Any]] = None
 
 
 

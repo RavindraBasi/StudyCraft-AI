@@ -308,6 +308,7 @@ def generate_exam_notes(
     candidate_k: Optional[int] = None,
     adaptive_candidate_pool: Optional[bool] = None,
     answer_mode: Optional[str] = None,
+    verify_citations: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """
     Complete RAG Answer & Notes Generation Pipeline:
@@ -454,6 +455,7 @@ def generate_exam_notes(
                 "partial_evidence": False,
                 "partial_evidence_warning": None,
                 "injection_warning": False,
+                "citation_verification": None,
                 **rerank_meta,
             }
     else:
@@ -619,7 +621,15 @@ def generate_exam_notes(
                         "Potential prompt-injection text was detected inside a textbook excerpt and isolated as untrusted data."
                     )
 
-                # Step 5: Gather Textbook Images & Web Educational Diagrams
+                # Step 5: Optional Phase 5 Claim-Level NLI Citation Verification
+                from app.services.citation_verification_service import verify_generated_answer
+                citation_verification = verify_generated_answer(
+                    markdown_text=notes_markdown,
+                    context_chunks=retrieved_chunks,
+                    enabled=verify_citations,
+                )
+
+                # Step 6: Gather Textbook Images & Web Educational Diagrams
                 textbook_images = _gather_textbook_images_for_notes(
                     retrieved_chunks=retrieved_chunks,
                     source_pages=source_pages,
@@ -661,6 +671,7 @@ def generate_exam_notes(
                     "partial_evidence": partial_ev,
                     "partial_evidence_warning": partial_ev_warning,
                     "injection_warning": prompt_bundle["injection_warning"],
+                    "citation_verification": citation_verification,
                     **rerank_meta,
                 }
             except GeminiServiceError:

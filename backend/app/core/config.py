@@ -141,6 +141,31 @@ DEFAULT_ANSWER_MODE = os.getenv("DEFAULT_ANSWER_MODE", "standard").strip().lower
 GEMINI_TEMPERATURE = max(0.0, min(1.0, _parse_float(os.getenv("GEMINI_TEMPERATURE", "0.2"), default=0.2)))
 GEMINI_MAX_OUTPUT_TOKENS = _parse_int(os.getenv("GEMINI_MAX_OUTPUT_TOKENS", "2048"), default=2048, min_value=128)
 
+# Phase 5: Local ONNX NLI Claim-Level Citation Verification
+# Verified on cross-encoder/nli-deberta-v3-xsmall (Apache-2.0, onnx/model_quint8_avx2.onnx, 87.4 MB).
+CITATION_VERIFICATION_ENABLED = _parse_bool(os.getenv("CITATION_VERIFICATION_ENABLED", "true"), default=True)
+NLI_MODEL = (
+    os.getenv("NLI_MODEL", "cross-encoder/nli-deberta-v3-xsmall").strip()
+    or "cross-encoder/nli-deberta-v3-xsmall"
+)
+NLI_ONNX_FILE = (
+    os.getenv("NLI_ONNX_FILE", "onnx/model_quint8_avx2.onnx").strip()
+    or "onnx/model_quint8_avx2.onnx"
+)
+NLI_BATCH_SIZE = _parse_int(os.getenv("NLI_BATCH_SIZE", "8"), default=8, min_value=1)
+NLI_MAX_SEQ_LENGTH = min(
+    512, _parse_int(os.getenv("NLI_MAX_SEQ_LENGTH", "512"), default=512, min_value=32)
+)
+NLI_TIMEOUT = max(0.5, _parse_float(os.getenv("NLI_TIMEOUT", "20.0"), default=20.0))
+# Dev-calibrated thresholds from backend/evaluation/evaluate_citation_verification.py
+NLI_ENTAILMENT_THRESHOLD = max(
+    0.0, min(1.0, _parse_float(os.getenv("NLI_ENTAILMENT_THRESHOLD", "0.45"), default=0.45))
+)
+NLI_CONTRADICTION_THRESHOLD = max(
+    0.0, min(1.0, _parse_float(os.getenv("NLI_CONTRADICTION_THRESHOLD", "0.60"), default=0.60))
+)
+MAX_VERIFICATION_CLAIMS = _parse_int(os.getenv("MAX_VERIFICATION_CLAIMS", "30"), default=30, min_value=1)
+
 # Phase 3C: Query Processing, Multi-Query Fusion, Context Optimization & Reranker Options
 RERANKER_ONNX_FILE = os.getenv("RERANKER_ONNX_FILE", "onnx/model.onnx").strip() or "onnx/model.onnx"
 ADAPTIVE_CANDIDATE_POOL_ENABLED = _parse_bool(
