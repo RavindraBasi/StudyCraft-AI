@@ -1,0 +1,4 @@
+candidate_id,size_mb,load_ms,ms_per_pair,test_argmax_acc,test_argmax_f1,test_tuned_ent,test_tuned_con,test_tuned_acc,test_tuned_f1,false_supported,false_rejection
+xsmall_avx2,83.33,4280.24,38.85,0.7222,0.7137,0.35,0.45,0.6944,0.684,0.0217,0.5
+xsmall_arm64,83.33,3644.34,50.42,0.3194,0.1631,0.35,0.45,0.3194,0.1631,0.0217,1.0
+small_int8,153.48,1582.88,87.19,0.625,0.6089,0.35,0.45,0.6111,0.5977,0.0,0.5769

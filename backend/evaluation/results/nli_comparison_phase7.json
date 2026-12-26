@@ -1,0 +1,795 @@
+{
+  "metadata": {
+    "experiment_id": "phase7_nli_comparison",
+    "dataset_version": "phase5_120_plus_hard_24",
+    "seed": 42,
+    "timestamp_utc": "2026-12-26T12:18:10.735198+00:00",
+    "sample_count": 144,
+    "git": {
+      "revision": "d25e760",
+      "dirty": true
+    },
+    "hardware": {
+      "os": "Windows-11-10.0.26300-SP0",
+      "cpu": "ARMv8 (64-bit) Family 8 Model 1 Revision 201, Qualcomm Technologies Inc",
+      "logical_cores": 8,
+      "ram_gb": 15.61
+    },
+    "python_version": "3.14.7",
+    "dependencies": {
+      "chromadb": "1.5.9",
+      "onnxruntime": "1.32.0",
+      "tokenizers": "1.0.1",
+      "pymupdf": "2.3",
+      "pypdf": "7.4.2",
+      "fastapi": "0.168.5",
+      "sqlalchemy": "2.1.10",
+      "google-genai": "3.12.0",
+      "numpy": "2.5.5"
+    },
+    "models": {
+      "xsmall_avx2": "cross-encoder/nli-deberta-v3-xsmall/onnx/model_quint8_avx2.onnx",
+      "xsmall_arm64": "cross-encoder/nli-deberta-v3-xsmall/onnx/model_qint8_arm64.onnx",
+      "small_int8": "Xenova/nli-deberta-v3-small/onnx/model_int8.onnx"
+    },
+    "prompt_version": null,
+    "retrieval_config": {},
+    "chunking_config": {},
+    "cache_state": "warm_local_onnx_cache",
+    "offline_dotenv_disabled": true
+  },
+  "dev_count": 72,
+  "test_count": 72,
+  "candidates": [
+    {
+      "candidate_id": "xsmall_avx2",
+      "model": "cross-encoder/nli-deberta-v3-xsmall",
+      "onnx_file": "onnx/model_quint8_avx2.onnx",
+      "license": "Apache-2.0",
+      "id2label": {
+        "0": "contradiction",
+        "1": "entailment",
+        "2": "neutral"
+      },
+      "size_mb": 83.33,
+      "load_time_ms": 4280.24,
+      "rss_delta_mb": 237.1,
+      "total_inference_ms": 5593.71,
+      "ms_per_pair_batch8": 38.85,
+      "test_argmax": {
+        "total": 72,
+        "coverage": 1.0,
+        "abstained_count": 0,
+        "accuracy": 0.7222,
+        "selective_accuracy": 0.7222,
+        "macro_f1": 0.7137,
+        "false_supported_rate": 0.0435,
+        "false_rejection_rate": 0.3846,
+        "per_class": {
+          "supported": {
+            "precision": 0.8889,
+            "recall": 0.6154,
+            "f1": 0.7273,
+            "support": 26
+          },
+          "unsupported": {
+            "precision": 0.7222,
+            "recall": 0.5652,
+            "f1": 0.6341,
+            "support": 23
+          },
+          "contradicted": {
+            "precision": 0.6389,
+            "recall": 1.0,
+            "f1": 0.7797,
+            "support": 23
+          }
+        },
+        "confusion_matrix": {
+          "supported": {
+            "supported": 16,
+            "unsupported": 5,
+            "contradicted": 5,
+            "uncertain": 0
+          },
+          "unsupported": {
+            "supported": 2,
+            "unsupported": 13,
+            "contradicted": 8,
+            "uncertain": 0
+          },
+          "contradicted": {
+            "supported": 0,
+            "unsupported": 0,
+            "contradicted": 23,
+            "uncertain": 0
+          }
+        }
+      },
+      "tuned_thresholds_from_dev": {
+        "ent_thr": 0.35,
+        "con_thr": 0.45
+      },
+      "dev_tuned": {
+        "total": 72,
+        "coverage": 1.0,
+        "abstained_count": 0,
+        "accuracy": 0.6667,
+        "selective_accuracy": 0.6667,
+        "macro_f1": 0.6634,
+        "false_supported_rate": 0.0,
+        "false_rejection_rate": 0.4231,
+        "per_class": {
+          "supported": {
+            "precision": 1.0,
+            "recall": 0.5769,
+            "f1": 0.7317,
+            "support": 26
+          },
+          "unsupported": {
+            "precision": 0.5217,
+            "recall": 0.5217,
+            "f1": 0.5217,
+            "support": 23
+          },
+          "contradicted": {
+            "precision": 0.6176,
+            "recall": 0.913,
+            "f1": 0.7368,
+            "support": 23
+          }
+        },
+        "confusion_matrix": {
+          "supported": {
+            "supported": 15,
+            "unsupported": 9,
+            "contradicted": 2,
+            "uncertain": 0
+          },
+          "unsupported": {
+            "supported": 0,
+            "unsupported": 12,
+            "contradicted": 11,
+            "uncertain": 0
+          },
+          "contradicted": {
+            "supported": 0,
+            "unsupported": 2,
+            "contradicted": 21,
+            "uncertain": 0
+          }
+        }
+      },
+      "test_tuned": {
+        "total": 72,
+        "coverage": 1.0,
+        "abstained_count": 0,
+        "accuracy": 0.6944,
+        "selective_accuracy": 0.6944,
+        "macro_f1": 0.684,
+        "false_supported_rate": 0.0217,
+        "false_rejection_rate": 0.5,
+        "per_class": {
+          "supported": {
+            "precision": 0.9286,
+            "recall": 0.5,
+            "f1": 0.65,
+            "support": 26
+          },
+          "unsupported": {
+            "precision": 0.6364,
+            "recall": 0.6087,
+            "f1": 0.6222,
+            "support": 23
+          },
+          "contradicted": {
+            "precision": 0.6389,
+            "recall": 1.0,
+            "f1": 0.7797,
+            "support": 23
+          }
+        },
+        "confusion_matrix": {
+          "supported": {
+            "supported": 13,
+            "unsupported": 8,
+            "contradicted": 5,
+            "uncertain": 0
+          },
+          "unsupported": {
+            "supported": 1,
+            "unsupported": 14,
+            "contradicted": 8,
+            "uncertain": 0
+          },
+          "contradicted": {
+            "supported": 0,
+            "unsupported": 0,
+            "contradicted": 23,
+            "uncertain": 0
+          }
+        }
+      },
+      "test_hard_extra_12": {
+        "total": 12,
+        "coverage": 1.0,
+        "abstained_count": 0,
+        "accuracy": 0.5833,
+        "selective_accuracy": 0.5833,
+        "macro_f1": 0.5889,
+        "false_supported_rate": 0.0,
+        "false_rejection_rate": 0.6667,
+        "per_class": {
+          "supported": {
+            "precision": 1.0,
+            "recall": 0.3333,
+            "f1": 0.5,
+            "support": 6
+          },
+          "unsupported": {
+            "precision": 0.6667,
+            "recall": 0.6667,
+            "f1": 0.6667,
+            "support": 3
+          },
+          "contradicted": {
+            "precision": 0.4286,
+            "recall": 1.0,
+            "f1": 0.6,
+            "support": 3
+          }
+        },
+        "confusion_matrix": {
+          "supported": {
+            "supported": 2,
+            "unsupported": 1,
+            "contradicted": 3,
+            "uncertain": 0
+          },
+          "unsupported": {
+            "supported": 0,
+            "unsupported": 2,
+            "contradicted": 1,
+            "uncertain": 0
+          },
+          "contradicted": {
+            "supported": 0,
+            "unsupported": 0,
+            "contradicted": 3,
+            "uncertain": 0
+          }
+        }
+      },
+      "abstention_curve_test": [
+        {
+          "threshold": 0.5,
+          "coverage": 1.0,
+          "selective_accuracy": 0.6944,
+          "false_supported_rate": 0.0217,
+          "false_rejection_rate": 0.5
+        },
+        {
+          "threshold": 0.6,
+          "coverage": 0.9722,
+          "selective_accuracy": 0.7,
+          "false_supported_rate": 0.0217,
+          "false_rejection_rate": 0.4615
+        },
+        {
+          "threshold": 0.7,
+          "coverage": 0.9306,
+          "selective_accuracy": 0.7164,
+          "false_supported_rate": 0.0217,
+          "false_rejection_rate": 0.4615
+        },
+        {
+          "threshold": 0.8,
+          "coverage": 0.8333,
+          "selective_accuracy": 0.7,
+          "false_supported_rate": 0.0217,
+          "false_rejection_rate": 0.4615
+        }
+      ]
+    },
+    {
+      "candidate_id": "xsmall_arm64",
+      "model": "cross-encoder/nli-deberta-v3-xsmall",
+      "onnx_file": "onnx/model_qint8_arm64.onnx",
+      "license": "Apache-2.0",
+      "id2label": {
+        "0": "contradiction",
+        "1": "entailment",
+        "2": "neutral"
+      },
+      "size_mb": 83.33,
+      "load_time_ms": 3644.34,
+      "rss_delta_mb": 38.27,
+      "total_inference_ms": 7259.91,
+      "ms_per_pair_batch8": 50.42,
+      "test_argmax": {
+        "total": 72,
+        "coverage": 1.0,
+        "abstained_count": 0,
+        "accuracy": 0.3194,
+        "selective_accuracy": 0.3194,
+        "macro_f1": 0.1631,
+        "false_supported_rate": 0.0217,
+        "false_rejection_rate": 1.0,
+        "per_class": {
+          "supported": {
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "support": 26
+          },
+          "unsupported": {
+            "precision": null,
+            "recall": 0.0,
+            "f1": 0.0,
+            "support": 23
+          },
+          "contradicted": {
+            "precision": 0.3239,
+            "recall": 1.0,
+            "f1": 0.4894,
+            "support": 23
+          }
+        },
+        "confusion_matrix": {
+          "supported": {
+            "supported": 0,
+            "unsupported": 0,
+            "contradicted": 26,
+            "uncertain": 0
+          },
+          "unsupported": {
+            "supported": 1,
+            "unsupported": 0,
+            "contradicted": 22,
+            "uncertain": 0
+          },
+          "contradicted": {
+            "supported": 0,
+            "unsupported": 0,
+            "contradicted": 23,
+            "uncertain": 0
+          }
+        }
+      },
+      "tuned_thresholds_from_dev": {
+        "ent_thr": 0.35,
+        "con_thr": 0.45
+      },
+      "dev_tuned": {
+        "total": 72,
+        "coverage": 1.0,
+        "abstained_count": 0,
+        "accuracy": 0.3889,
+        "selective_accuracy": 0.3889,
+        "macro_f1": 0.2838,
+        "false_supported_rate": 0.0,
+        "false_rejection_rate": 0.8077,
+        "per_class": {
+          "supported": {
+            "precision": 1.0,
+            "recall": 0.1923,
+            "f1": 0.3226,
+            "support": 26
+          },
+          "unsupported": {
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "support": 23
+          },
+          "contradicted": {
+            "precision": 0.3594,
+            "recall": 1.0,
+            "f1": 0.5287,
+            "support": 23
+          }
+        },
+        "confusion_matrix": {
+          "supported": {
+            "supported": 5,
+            "unsupported": 3,
+            "contradicted": 18,
+            "uncertain": 0
+          },
+          "unsupported": {
+            "supported": 0,
+            "unsupported": 0,
+            "contradicted": 23,
+            "uncertain": 0
+          },
+          "contradicted": {
+            "supported": 0,
+            "unsupported": 0,
+            "contradicted": 23,
+            "uncertain": 0
+          }
+        }
+      },
+      "test_tuned": {
+        "total": 72,
+        "coverage": 1.0,
+        "abstained_count": 0,
+        "accuracy": 0.3194,
+        "selective_accuracy": 0.3194,
+        "macro_f1": 0.1631,
+        "false_supported_rate": 0.0217,
+        "false_rejection_rate": 1.0,
+        "per_class": {
+          "supported": {
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "support": 26
+          },
+          "unsupported": {
+            "precision": null,
+            "recall": 0.0,
+            "f1": 0.0,
+            "support": 23
+          },
+          "contradicted": {
+            "precision": 0.3239,
+            "recall": 1.0,
+            "f1": 0.4894,
+            "support": 23
+          }
+        },
+        "confusion_matrix": {
+          "supported": {
+            "supported": 0,
+            "unsupported": 0,
+            "contradicted": 26,
+            "uncertain": 0
+          },
+          "unsupported": {
+            "supported": 1,
+            "unsupported": 0,
+            "contradicted": 22,
+            "uncertain": 0
+          },
+          "contradicted": {
+            "supported": 0,
+            "unsupported": 0,
+            "contradicted": 23,
+            "uncertain": 0
+          }
+        }
+      },
+      "test_hard_extra_12": {
+        "total": 12,
+        "coverage": 1.0,
+        "abstained_count": 0,
+        "accuracy": 0.25,
+        "selective_accuracy": 0.25,
+        "macro_f1": 0.1333,
+        "false_supported_rate": 0.0,
+        "false_rejection_rate": 1.0,
+        "per_class": {
+          "supported": {
+            "precision": null,
+            "recall": 0.0,
+            "f1": 0.0,
+            "support": 6
+          },
+          "unsupported": {
+            "precision": null,
+            "recall": 0.0,
+            "f1": 0.0,
+            "support": 3
+          },
+          "contradicted": {
+            "precision": 0.25,
+            "recall": 1.0,
+            "f1": 0.4,
+            "support": 3
+          }
+        },
+        "confusion_matrix": {
+          "supported": {
+            "supported": 0,
+            "unsupported": 0,
+            "contradicted": 6,
+            "uncertain": 0
+          },
+          "unsupported": {
+            "supported": 0,
+            "unsupported": 0,
+            "contradicted": 3,
+            "uncertain": 0
+          },
+          "contradicted": {
+            "supported": 0,
+            "unsupported": 0,
+            "contradicted": 3,
+            "uncertain": 0
+          }
+        }
+      },
+      "abstention_curve_test": [
+        {
+          "threshold": 0.5,
+          "coverage": 0.6944,
+          "selective_accuracy": 0.42,
+          "false_supported_rate": 0.0,
+          "false_rejection_rate": 0.5385
+        },
+        {
+          "threshold": 0.6,
+          "coverage": 0.3333,
+          "selective_accuracy": 0.5417,
+          "false_supported_rate": 0.0,
+          "false_rejection_rate": 0.1923
+        },
+        {
+          "threshold": 0.7,
+          "coverage": 0.0972,
+          "selective_accuracy": 0.8571,
+          "false_supported_rate": 0.0,
+          "false_rejection_rate": 0.0385
+        },
+        {
+          "threshold": 0.8,
+          "coverage": 0.0,
+          "selective_accuracy": null,
+          "false_supported_rate": 0.0,
+          "false_rejection_rate": 0.0
+        }
+      ]
+    },
+    {
+      "candidate_id": "small_int8",
+      "model": "Xenova/nli-deberta-v3-small",
+      "onnx_file": "onnx/model_int8.onnx",
+      "license": "Apache-2.0",
+      "id2label": {
+        "0": "contradiction",
+        "1": "entailment",
+        "2": "neutral"
+      },
+      "size_mb": 153.48,
+      "load_time_ms": 1582.88,
+      "rss_delta_mb": 22.64,
+      "total_inference_ms": 12555.11,
+      "ms_per_pair_batch8": 87.19,
+      "test_argmax": {
+        "total": 72,
+        "coverage": 1.0,
+        "abstained_count": 0,
+        "accuracy": 0.625,
+        "selective_accuracy": 0.625,
+        "macro_f1": 0.6089,
+        "false_supported_rate": 0.0435,
+        "false_rejection_rate": 0.4615,
+        "per_class": {
+          "supported": {
+            "precision": 0.875,
+            "recall": 0.5385,
+            "f1": 0.6667,
+            "support": 26
+          },
+          "unsupported": {
+            "precision": 0.5625,
+            "recall": 0.3913,
+            "f1": 0.4615,
+            "support": 23
+          },
+          "contradicted": {
+            "precision": 0.55,
+            "recall": 0.9565,
+            "f1": 0.6984,
+            "support": 23
+          }
+        },
+        "confusion_matrix": {
+          "supported": {
+            "supported": 14,
+            "unsupported": 6,
+            "contradicted": 6,
+            "uncertain": 0
+          },
+          "unsupported": {
+            "supported": 2,
+            "unsupported": 9,
+            "contradicted": 12,
+            "uncertain": 0
+          },
+          "contradicted": {
+            "supported": 0,
+            "unsupported": 1,
+            "contradicted": 22,
+            "uncertain": 0
+          }
+        }
+      },
+      "tuned_thresholds_from_dev": {
+        "ent_thr": 0.35,
+        "con_thr": 0.45
+      },
+      "dev_tuned": {
+        "total": 72,
+        "coverage": 1.0,
+        "abstained_count": 0,
+        "accuracy": 0.7222,
+        "selective_accuracy": 0.7222,
+        "macro_f1": 0.7215,
+        "false_supported_rate": 0.0,
+        "false_rejection_rate": 0.2692,
+        "per_class": {
+          "supported": {
+            "precision": 1.0,
+            "recall": 0.7308,
+            "f1": 0.8444,
+            "support": 26
+          },
+          "unsupported": {
+            "precision": 0.5652,
+            "recall": 0.5652,
+            "f1": 0.5652,
+            "support": 23
+          },
+          "contradicted": {
+            "precision": 0.6667,
+            "recall": 0.8696,
+            "f1": 0.7547,
+            "support": 23
+          }
+        },
+        "confusion_matrix": {
+          "supported": {
+            "supported": 19,
+            "unsupported": 7,
+            "contradicted": 0,
+            "uncertain": 0
+          },
+          "unsupported": {
+            "supported": 0,
+            "unsupported": 13,
+            "contradicted": 10,
+            "uncertain": 0
+          },
+          "contradicted": {
+            "supported": 0,
+            "unsupported": 3,
+            "contradicted": 20,
+            "uncertain": 0
+          }
+        }
+      },
+      "test_tuned": {
+        "total": 72,
+        "coverage": 1.0,
+        "abstained_count": 0,
+        "accuracy": 0.6111,
+        "selective_accuracy": 0.6111,
+        "macro_f1": 0.5977,
+        "false_supported_rate": 0.0,
+        "false_rejection_rate": 0.5769,
+        "per_class": {
+          "supported": {
+            "precision": 1.0,
+            "recall": 0.4231,
+            "f1": 0.5946,
+            "support": 26
+          },
+          "unsupported": {
+            "precision": 0.5238,
+            "recall": 0.4783,
+            "f1": 0.5,
+            "support": 23
+          },
+          "contradicted": {
+            "precision": 0.55,
+            "recall": 0.9565,
+            "f1": 0.6984,
+            "support": 23
+          }
+        },
+        "confusion_matrix": {
+          "supported": {
+            "supported": 11,
+            "unsupported": 9,
+            "contradicted": 6,
+            "uncertain": 0
+          },
+          "unsupported": {
+            "supported": 0,
+            "unsupported": 11,
+            "contradicted": 12,
+            "uncertain": 0
+          },
+          "contradicted": {
+            "supported": 0,
+            "unsupported": 1,
+            "contradicted": 22,
+            "uncertain": 0
+          }
+        }
+      },
+      "test_hard_extra_12": {
+        "total": 12,
+        "coverage": 1.0,
+        "abstained_count": 0,
+        "accuracy": 0.5833,
+        "selective_accuracy": 0.5833,
+        "macro_f1": 0.5675,
+        "false_supported_rate": 0.0,
+        "false_rejection_rate": 0.8333,
+        "per_class": {
+          "supported": {
+            "precision": 1.0,
+            "recall": 0.1667,
+            "f1": 0.2857,
+            "support": 6
+          },
+          "unsupported": {
+            "precision": 0.5,
+            "recall": 1.0,
+            "f1": 0.6667,
+            "support": 3
+          },
+          "contradicted": {
+            "precision": 0.6,
+            "recall": 1.0,
+            "f1": 0.75,
+            "support": 3
+          }
+        },
+        "confusion_matrix": {
+          "supported": {
+            "supported": 1,
+            "unsupported": 3,
+            "contradicted": 2,
+            "uncertain": 0
+          },
+          "unsupported": {
+            "supported": 0,
+            "unsupported": 3,
+            "contradicted": 0,
+            "uncertain": 0
+          },
+          "contradicted": {
+            "supported": 0,
+            "unsupported": 0,
+            "contradicted": 3,
+            "uncertain": 0
+          }
+        }
+      },
+      "abstention_curve_test": [
+        {
+          "threshold": 0.5,
+          "coverage": 1.0,
+          "selective_accuracy": 0.6111,
+          "false_supported_rate": 0.0,
+          "false_rejection_rate": 0.5769
+        },
+        {
+          "threshold": 0.6,
+          "coverage": 0.9861,
+          "selective_accuracy": 0.6197,
+          "false_supported_rate": 0.0,
+          "false_rejection_rate": 0.5385
+        },
+        {
+          "threshold": 0.7,
+          "coverage": 0.9306,
+          "selective_accuracy": 0.6119,
+          "false_supported_rate": 0.0,
+          "false_rejection_rate": 0.5
+        },
+        {
+          "threshold": 0.8,
+          "coverage": 0.8889,
+          "selective_accuracy": 0.625,
+          "false_supported_rate": 0.0,
+          "false_rejection_rate": 0.4615
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,432 @@
+{
+  "metadata": {
+    "experiment_id": "phase7_perf_scalability_cost",
+    "dataset_version": "synthetic_scale_1_3_5_10",
+    "seed": 42,
+    "timestamp_utc": "2026-12-26T12:25:32.903327+00:00",
+    "sample_count": 12,
+    "git": {
+      "revision": "d25e760",
+      "dirty": true
+    },
+    "hardware": {
+      "os": "Windows-11-10.0.26300-SP0",
+      "cpu": "ARMv8 (64-bit) Family 8 Model 1 Revision 201, Qualcomm Technologies Inc",
+      "logical_cores": 8,
+      "ram_gb": 15.61
+    },
+    "python_version": "3.14.7",
+    "dependencies": {
+      "chromadb": "1.5.9",
+      "onnxruntime": "1.32.0",
+      "tokenizers": "1.0.1",
+      "pymupdf": "2.3",
+      "pypdf": "7.4.2",
+      "fastapi": "0.168.5",
+      "sqlalchemy": "2.1.10",
+      "google-genai": "3.12.0",
+      "numpy": "2.5.5"
+    },
+    "models": {},
+    "prompt_version": null,
+    "retrieval_config": {
+      "top_k": 5
+    },
+    "chunking_config": {},
+    "cache_state": "warm_local_onnx_cache",
+    "offline_dotenv_disabled": true
+  },
+  "stage_breakdown_3_books": {
+    "text_clean": {
+      "sample_count": 3,
+      "cold_ms": null,
+      "warm_count": 3,
+      "median_ms": 1.03,
+      "mean_ms": 1.03,
+      "p95_ms": 1.04,
+      "min_ms": 1.01,
+      "max_ms": 1.04
+    },
+    "chunk": {
+      "sample_count": 3,
+      "cold_ms": null,
+      "warm_count": 3,
+      "median_ms": 2.92,
+      "mean_ms": 2.91,
+      "p95_ms": 2.94,
+      "min_ms": 2.89,
+      "max_ms": 2.94
+    },
+    "query_process": {
+      "sample_count": 12,
+      "cold_ms": null,
+      "warm_count": 12,
+      "median_ms": 0.15,
+      "mean_ms": 0.19,
+      "p95_ms": 0.42,
+      "min_ms": 0.14,
+      "max_ms": 0.42
+    },
+    "dense_retrieval": {
+      "sample_count": 12,
+      "cold_ms": null,
+      "warm_count": 12,
+      "median_ms": 47.47,
+      "mean_ms": 68.79,
+      "p95_ms": 141.66,
+      "min_ms": 37.4,
+      "max_ms": 141.66
+    },
+    "sparse_retrieval": {
+      "sample_count": 12,
+      "cold_ms": null,
+      "warm_count": 12,
+      "median_ms": 1.76,
+      "mean_ms": 4.03,
+      "p95_ms": 25.85,
+      "min_ms": 1.41,
+      "max_ms": 25.85
+    },
+    "hybrid_rrf": {
+      "sample_count": 12,
+      "cold_ms": null,
+      "warm_count": 12,
+      "median_ms": 68.48,
+      "mean_ms": 62.6,
+      "p95_ms": 82.13,
+      "min_ms": 38.78,
+      "max_ms": 82.13
+    },
+    "rerank": {
+      "sample_count": 12,
+      "cold_ms": null,
+      "warm_count": 12,
+      "median_ms": 349.53,
+      "mean_ms": 349.34,
+      "p95_ms": 372.64,
+      "min_ms": 330.92,
+      "max_ms": 372.64
+    },
+    "context_opt": {
+      "sample_count": 12,
+      "cold_ms": null,
+      "warm_count": 12,
+      "median_ms": 0.39,
+      "mean_ms": 0.41,
+      "p95_ms": 0.68,
+      "min_ms": 0.38,
+      "max_ms": 0.68
+    }
+  },
+  "scalability": [
+    {
+      "books": 1,
+      "total_chunks": 18,
+      "index_duration_ms": 1023.35,
+      "chunks_per_second": 17.6,
+      "sqlite_kb": 96.0,
+      "chroma_kb": 504.2,
+      "rss_before_mb": 165.6,
+      "rss_after_mb": 350.7,
+      "dense_search": {
+        "sample_count": 12,
+        "cold_ms": 46.61,
+        "warm_count": 11,
+        "median_ms": 83.21,
+        "mean_ms": 74.09,
+        "p95_ms": 120.04,
+        "min_ms": 35.28,
+        "max_ms": 120.04
+      },
+      "sparse_search": {
+        "sample_count": 12,
+        "cold_ms": 3.92,
+        "warm_count": 11,
+        "median_ms": 1.73,
+        "mean_ms": 4.42,
+        "p95_ms": 25.61,
+        "min_ms": 1.38,
+        "max_ms": 25.61
+      },
+      "hybrid_search": {
+        "sample_count": 12,
+        "cold_ms": 39.58,
+        "warm_count": 11,
+        "median_ms": 58.16,
+        "mean_ms": 60.12,
+        "p95_ms": 83.72,
+        "min_ms": 38.09,
+        "max_ms": 83.72
+      },
+      "hybrid_rerank_search": {
+        "sample_count": 12,
+        "cold_ms": 687.16,
+        "warm_count": 11,
+        "median_ms": 337.2,
+        "mean_ms": 344.01,
+        "p95_ms": 392.36,
+        "min_ms": 320.21,
+        "max_ms": 392.36
+      }
+    },
+    {
+      "books": 3,
+      "total_chunks": 54,
+      "index_duration_ms": 1524.2,
+      "chunks_per_second": 35.4,
+      "sqlite_kb": 128.0,
+      "chroma_kb": 764.2,
+      "rss_before_mb": 480.4,
+      "rss_after_mb": 527.0,
+      "dense_search": {
+        "sample_count": 12,
+        "cold_ms": 45.91,
+        "warm_count": 11,
+        "median_ms": 48.31,
+        "mean_ms": 70.87,
+        "p95_ms": 141.66,
+        "min_ms": 37.4,
+        "max_ms": 141.66
+      },
+      "sparse_search": {
+        "sample_count": 12,
+        "cold_ms": 3.47,
+        "warm_count": 11,
+        "median_ms": 1.69,
+        "mean_ms": 4.08,
+        "p95_ms": 25.85,
+        "min_ms": 1.41,
+        "max_ms": 25.85
+      },
+      "hybrid_search": {
+        "sample_count": 12,
+        "cold_ms": 40.9,
+        "warm_count": 11,
+        "median_ms": 69.96,
+        "mean_ms": 64.57,
+        "p95_ms": 82.13,
+        "min_ms": 38.78,
+        "max_ms": 82.13
+      },
+      "hybrid_rerank_search": {
+        "sample_count": 12,
+        "cold_ms": 372.64,
+        "warm_count": 11,
+        "median_ms": 347.23,
+        "mean_ms": 347.22,
+        "p95_ms": 365.72,
+        "min_ms": 330.92,
+        "max_ms": 365.72
+      }
+    },
+    {
+      "books": 5,
+      "total_chunks": 90,
+      "index_duration_ms": 2474.95,
+      "chunks_per_second": 36.4,
+      "sqlite_kb": 168.0,
+      "chroma_kb": 1024.2,
+      "rss_before_mb": 531.5,
+      "rss_after_mb": 539.4,
+      "dense_search": {
+        "sample_count": 12,
+        "cold_ms": 58.87,
+        "warm_count": 11,
+        "median_ms": 51.93,
+        "mean_ms": 71.6,
+        "p95_ms": 129.06,
+        "min_ms": 40.06,
+        "max_ms": 129.06
+      },
+      "sparse_search": {
+        "sample_count": 12,
+        "cold_ms": 3.46,
+        "warm_count": 11,
+        "median_ms": 1.67,
+        "mean_ms": 1.89,
+        "p95_ms": 2.75,
+        "min_ms": 1.46,
+        "max_ms": 2.75
+      },
+      "hybrid_search": {
+        "sample_count": 12,
+        "cold_ms": 47.15,
+        "warm_count": 11,
+        "median_ms": 75.54,
+        "mean_ms": 75.86,
+        "p95_ms": 114.29,
+        "min_ms": 47.46,
+        "max_ms": 114.29
+      },
+      "hybrid_rerank_search": {
+        "sample_count": 12,
+        "cold_ms": 430.34,
+        "warm_count": 11,
+        "median_ms": 420.62,
+        "mean_ms": 453.94,
+        "p95_ms": 619.82,
+        "min_ms": 357.11,
+        "max_ms": 619.82
+      }
+    },
+    {
+      "books": 10,
+      "total_chunks": 180,
+      "index_duration_ms": 6548.29,
+      "chunks_per_second": 27.5,
+      "sqlite_kb": 268.0,
+      "chroma_kb": 1712.2,
+      "rss_before_mb": 545.0,
+      "rss_after_mb": 553.8,
+      "dense_search": {
+        "sample_count": 12,
+        "cold_ms": 51.63,
+        "warm_count": 11,
+        "median_ms": 99.74,
+        "mean_ms": 106.76,
+        "p95_ms": 198.16,
+        "min_ms": 58.46,
+        "max_ms": 198.16
+      },
+      "sparse_search": {
+        "sample_count": 12,
+        "cold_ms": 3.42,
+        "warm_count": 11,
+        "median_ms": 1.91,
+        "mean_ms": 3.98,
+        "p95_ms": 20.45,
+        "min_ms": 1.58,
+        "max_ms": 20.45
+      },
+      "hybrid_search": {
+        "sample_count": 12,
+        "cold_ms": 49.42,
+        "warm_count": 11,
+        "median_ms": 67.62,
+        "mean_ms": 85.67,
+        "p95_ms": 235.98,
+        "min_ms": 43.9,
+        "max_ms": 235.98
+      },
+      "hybrid_rerank_search": {
+        "sample_count": 12,
+        "cold_ms": 414.9,
+        "warm_count": 11,
+        "median_ms": 480.71,
+        "mean_ms": 554.15,
+        "p95_ms": 910.64,
+        "min_ms": 370.88,
+        "max_ms": 910.64
+      }
+    }
+  ],
+  "concurrency_check": {
+    "requests": 8,
+    "workers": 4,
+    "succeeded": 8,
+    "total_wall_ms": 448.18,
+    "note": "In-process SQLite+ChromaDB concurrent read check only (single worker process)."
+  },
+  "cost_analysis": {
+    "exchange_rate": {
+      "rate": 92.57,
+      "period": "December 2026 monthly average",
+      "sources": [
+        "investing.com",
+        "x-rates.com",
+        "exchangerates.org.uk"
+      ],
+      "retrieved_date": "2026-12-26"
+    },
+    "observed_vision_avg_tokens": {
+      "input": 1346,
+      "output": 652,
+      "source": "results_phase6.json live synthetic runs"
+    },
+    "assumed_notes_avg_tokens": {
+      "input": 1400,
+      "output": 500,
+      "basis": "representative standard/5-mark prompt+context"
+    },
+    "token_estimator_calibration": {
+      "avg_minilm_over_chars_div_4": 0.962,
+      "sample_count": 18,
+      "note": "Ratio > 1.0 means chars/4 slightly underestimates MiniLM tokens for dense technical text."
+    },
+    "models": {
+      "gemini-3.5-flash-lite": {
+        "pricing_per_1m_usd": {
+          "input_per_1m": 0.3,
+          "output_per_1m": 2.5,
+          "cached_input_per_1m": 0.03
+        },
+        "per_text_answer_est": {
+          "model_name": "gemini-3.5-flash-lite",
+          "pricing_available": true,
+          "input_tokens": 1400,
+          "output_tokens": 500,
+          "cached_input_tokens": 0,
+          "cost_usd": 0.00167,
+          "cost_inr": 0.154592,
+          "usd_to_inr": 92.57,
+          "pricing_basis": "estimated_from_official_paid_tier_docs"
+        },
+        "per_visual_explanation_est": {
+          "model_name": "gemini-3.5-flash-lite",
+          "pricing_available": true,
+          "input_tokens": 1346,
+          "output_tokens": 652,
+          "cached_input_tokens": 0,
+          "cost_usd": 0.0020338,
+          "cost_inr": 0.188269,
+          "usd_to_inr": 92.57,
+          "pricing_basis": "estimated_from_official_paid_tier_docs"
+        },
+        "per_100_text_answers_usd": 0.167,
+        "per_100_text_answers_inr": 15.46,
+        "per_1000_text_answers_usd": 1.67,
+        "per_1000_text_answers_inr": 154.59,
+        "monthly_500_notes_100_visuals_inr": 96.12,
+        "monthly_2000_notes_400_visuals_inr": 384.49,
+        "monthly_10000_notes_1000_visuals_inr": 1734.19
+      },
+      "gemini-3.1-flash-lite": {
+        "pricing_per_1m_usd": {
+          "input_per_1m": 0.25,
+          "output_per_1m": 1.5,
+          "cached_input_per_1m": 0.025
+        },
+        "per_text_answer_est": {
+          "model_name": "gemini-3.1-flash-lite",
+          "pricing_available": true,
+          "input_tokens": 1400,
+          "output_tokens": 500,
+          "cached_input_tokens": 0,
+          "cost_usd": 0.0011,
+          "cost_inr": 0.101827,
+          "usd_to_inr": 92.57,
+          "pricing_basis": "estimated_from_official_paid_tier_docs"
+        },
+        "per_visual_explanation_est": {
+          "model_name": "gemini-3.1-flash-lite",
+          "pricing_available": true,
+          "input_tokens": 1346,
+          "output_tokens": 652,
+          "cached_input_tokens": 0,
+          "cost_usd": 0.0013145,
+          "cost_inr": 0.121683,
+          "usd_to_inr": 92.57,
+          "pricing_basis": "estimated_from_official_paid_tier_docs"
+        },
+        "per_100_text_answers_usd": 0.11,
+        "per_100_text_answers_inr": 10.18,
+        "per_1000_text_answers_usd": 1.1,
+        "per_1000_text_answers_inr": 101.83,
+        "monthly_500_notes_100_visuals_inr": 63.08,
+        "monthly_2000_notes_400_visuals_inr": 252.33,
+        "monthly_10000_notes_1000_visuals_inr": 1139.95
+      }
+    },
+    "disclaimer": "Estimated paid-tier API cost only; actual Google billing may differ and free tier carries strict RPM/RPD caps."
+  }
+}

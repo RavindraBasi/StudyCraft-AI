@@ -127,30 +127,39 @@ class FastMiniLMEmbeddingFunction(EmbeddingFunction[Documents]):
         opts.intra_op_num_threads = 4
         self._session = ort.InferenceSession(self._model_path, sess_options=opts)
 
+    @staticmethod
+    def name() -> str:
+        return "studycraft_minilm_onnx"
+
     def __call__(self, input: Documents) -> Embeddings:
         if not input:
             return []
 
-        all_embeddings: List[List[float]] = []
         batch_size = 32
+        encodings = self._tokenizer.encode_batch(list(input))
+        n_items = len(encodings)
 
-        for i in range(0, len(input), batch_size):
-            batch_texts = input[i : i + batch_size]
-            encodings = self._tokenizer.encode_batch(batch_texts)
+        # Length-bucket batches so one long chunk never pads 31 shorter chunks unnecessarily
+        order = sorted(range(n_items), key=lambda idx: len(encodings[idx].ids))
+        all_embeddings: List[Optional[List[float]]] = [None] * n_items
 
-            # Determine maximum token length for this specific batch
-            max_len = max((len(e.ids) for e in encodings), default=1)
+        for i in range(0, n_items, batch_size):
+            bucket_indices = order[i : i + batch_size]
+            bucket_encs = [encodings[idx] for idx in bucket_indices]
+
+            # Determine maximum token length for this tightly grouped bucket
+            max_len = max((len(e.ids) for e in bucket_encs), default=1)
 
             # Pad explicitly to create uniform 2D numpy arrays
-            input_ids = np.zeros((len(encodings), max_len), dtype=np.int64)
-            attention_mask = np.zeros((len(encodings), max_len), dtype=np.int64)
-            token_type_ids = np.zeros((len(encodings), max_len), dtype=np.int64)
+            input_ids = np.zeros((len(bucket_encs), max_len), dtype=np.int64)
+            attention_mask = np.zeros((len(bucket_encs), max_len), dtype=np.int64)
+            token_type_ids = np.zeros((len(bucket_encs), max_len), dtype=np.int64)
 
-            for idx, e in enumerate(encodings):
+            for row, e in enumerate(bucket_encs):
                 seq_len = len(e.ids)
-                input_ids[idx, :seq_len] = e.ids
-                attention_mask[idx, :seq_len] = e.attention_mask
-                token_type_ids[idx, :seq_len] = e.type_ids
+                input_ids[row, :seq_len] = e.ids
+                attention_mask[row, :seq_len] = e.attention_mask
+                token_type_ids[row, :seq_len] = e.type_ids
 
             # Run ONNX model inference
             outputs = self._session.run(None, {
@@ -170,9 +179,10 @@ class FastMiniLMEmbeddingFunction(EmbeddingFunction[Documents]):
             norms = np.linalg.norm(pooled, axis=1, keepdims=True)
             normalized = pooled / np.clip(norms, a_min=1e-12, a_max=None)
 
-            all_embeddings.extend(normalized.tolist())
+            for orig_idx, vec in zip(bucket_indices, normalized.tolist()):
+                all_embeddings[orig_idx] = vec
 
-        return all_embeddings
+        return all_embeddings  # type: ignore[return-value]
 
 
 # Singletons
