@@ -1,0 +1,77 @@
+# StudyCraft AI — Local Single-User Docker Compose Stack (v1.0.0-rc1)
+# WARNING: Removing named volumes (`docker compose down -v`) PERMANENTLY DELETES
+# uploaded textbooks, SQLite metadata, extracted figures, and ChromaDB vectors!
+#
+# Quick start:
+#   Copy-Item .env.docker.example .env.docker   # (edit GEMINI_API_KEY locally; never commit)
+#   docker compose --env-file .env.docker up -d --build
+#   Open http://127.0.0.1:8080
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: studycraft-ai-backend:1.0.0-rc1
+    restart: unless-stopped
+    # Not published to host network by default; reachable only via internal frontend proxy.
+    expose:
+      - "8000"
+    env_file:
+      - path: .env.docker
+        required: false
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "8000"
+      STORAGE_DIR: /data/storage
+      UPLOAD_DIR: /data/storage/uploads
+      IMAGES_DIR: /data/storage/images
+      CHROMA_DIR: /data/storage/chromadb
+      DATABASE_URL: sqlite:////data/sqlite.db
+      HF_HOME: /models/huggingface
+      HUGGINGFACE_HUB_CACHE: /models/huggingface/hub
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://127.0.0.1:8080,http://localhost:8080}
+    volumes:
+      - studycraft_data:/data
+      - studycraft_hf_cache:/models/huggingface
+    networks:
+      - studycraft_internal
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_API_BASE_URL: /api
+    image: studycraft-ai-frontend:1.0.0-rc1
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    # Bound strictly to host loopback — DO NOT bind 0.0.0.0 without auth/TLS reverse proxy.
+    ports:
+      - "127.0.0.1:${STUDYCRAFT_PORT:-8080}:8080"
+    networks:
+      - studycraft_internal
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  studycraft_data:
+    name: studycraft_data
+  studycraft_hf_cache:
+    name: studycraft_hf_cache
+
+networks:
+  studycraft_internal:
+    driver: bridge

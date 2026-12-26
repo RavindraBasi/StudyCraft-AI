@@ -70,7 +70,16 @@ app.include_router(api_router)
 
 def _check_local_model_cache() -> dict:
     """Lightweight disk check only — never downloads models or calls external APIs."""
-    hub_dir = Path.home() / ".cache" / "huggingface" / "hub"
+    import os
+
+    hub_env = os.getenv("HUGGINGFACE_HUB_CACHE", "").strip()
+    hf_home = os.getenv("HF_HOME", "").strip()
+    if hub_env:
+        hub_dir = Path(hub_env)
+    elif hf_home:
+        hub_dir = Path(hf_home) / "hub"
+    else:
+        hub_dir = Path.home() / ".cache" / "huggingface" / "hub"
     return {
         "embedding_minilm_cached": (hub_dir / "models--Xenova--all-MiniLM-L6-v2").exists(),
         "reranker_ms_marco_cached": (hub_dir / "models--cross-encoder--ms-marco-MiniLM-L6-v2").exists(),

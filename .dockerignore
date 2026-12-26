@@ -1,0 +1,41 @@
+# Secrets & environment files (NEVER bake into container images)
+.env
+.env.*
+!.env.example
+!.env.docker.example
+backend/.env
+backend/.env.*
+!backend/.env.example
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
+
+# User data, databases & local runtime storage
+*.db
+*.db-wal
+*.db-shm
+*.sqlite3
+backend/sqlite.db
+backend/storage/
+backend/evaluation/real_corpus/
+
+# Local virtual environments, caches & build artifacts
+venv/
+.venv/
+backend/venv/
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/test-results/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+
+# VCS, IDE & documentation screenshots
+.git/
+.github/
+.vscode/
+.idea/
+docs/screenshots/
+*.log

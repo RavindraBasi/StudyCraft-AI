@@ -1,0 +1,91 @@
+# StudyCraft AI — Container Validation Workflow
+# Validates Compose config, builds backend & frontend images, runs Trivy report scan,
+# and executes an isolated local smoke check. NEVER pushes images or deploys publicly.
+
+name: Container Validation
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/Dockerfile"
+      - "frontend/Dockerfile"
+      - "frontend/nginx.conf"
+      - "compose.yaml"
+      - ".dockerignore"
+      - ".github/workflows/container-validation.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "backend/Dockerfile"
+      - "frontend/Dockerfile"
+      - "frontend/nginx.conf"
+      - "compose.yaml"
+      - ".dockerignore"
+      - ".github/workflows/container-validation.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: container-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate-containers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate Docker Compose configuration
+        run: docker compose -f compose.yaml config -q
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build backend image (no push)
+        run: docker build -f backend/Dockerfile -t studycraft-ai-backend:ci .
+
+      - name: Build frontend image (no push)
+        run: docker build -f frontend/Dockerfile --build-arg VITE_API_BASE_URL=/api -t studycraft-ai-frontend:ci .
+
+      - name: Scan backend image with Trivy (report-only; distinguish base vs app advisories)
+        uses: aquasecurity/trivy-action@0.28.0
+        continue-on-error: true
+        with:
+          image-ref: studycraft-ai-backend:ci
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: false
+
+      - name: Scan frontend image with Trivy (report-only)
+        uses: aquasecurity/trivy-action@0.28.0
+        continue-on-error: true
+        with:
+          image-ref: studycraft-ai-frontend:ci
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: false
+
+      - name: Run isolated Compose smoke test
+        env:
+          COMPOSE_PROJECT_NAME: studycraft-ci-smoke
+          STUDYCRAFT_PORT: "18080"
+        run: |
+          trap 'docker compose -p "$COMPOSE_PROJECT_NAME" -f compose.yaml down -v || true' EXIT
+          docker compose -p "$COMPOSE_PROJECT_NAME" -f compose.yaml up -d --build
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:18080/healthz >/dev/null && curl -fsS http://127.0.0.1:18080/api/health >/dev/null; then
+              echo "Container stack healthy."
+              break
+            fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:18080/healthz
+          curl -fsS http://127.0.0.1:18080/api/health | grep -q '"status":"online"'
+          # Confirm raw storage paths stay blocked at Nginx edge
+          STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:18080/storage/uploads/test.pdf)
+          test "$STATUS" = "404"
