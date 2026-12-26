@@ -1,31 +1,88 @@
+import logging
 import shutil
 from pathlib import Path
-from typing import List
-from fastapi import APIRouter, Depends, File, UploadFile, HTTPException, status
+from typing import Dict, List, Optional, Set
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from sqlalchemy.orm import Session
 
-from app.core.config import UPLOAD_DIR, ALLOWED_EXTENSIONS, MAX_FILE_SIZE_MB, IMAGES_DIR
+from app.core.config import ALLOWED_EXTENSIONS, IMAGES_DIR, MAX_FILE_SIZE_MB, UPLOAD_DIR
 from app.core.database import get_db
-from app.models.db_models import Document, DocumentPage, DocumentChunk, DocumentImage
+from app.models.db_models import Document, DocumentChunk, DocumentImage, DocumentPage
 from app.models.schemas import (
-    DocumentSchema, DocumentDetailSchema, ExtractionResultSchema,
-    ChunkingResponseSchema, SearchRequestSchema, SearchResponseSchema, ErrorResponse
+    ChunkingResponseSchema,
+    DocumentDetailSchema,
+    DocumentSchema,
+    ExtractionResultSchema,
+    SearchRequestSchema,
+    SearchResponseSchema,
 )
-from app.services.pdf_service import extract_pages_from_pdf, PDFProcessingError, validate_pdf_file, create_text_previews
 from app.services.chunking_service import chunk_document_pages
-from app.services.vector_service import index_chunks, search_similar_chunks, delete_document_vectors
 from app.services.image_service import extract_images_from_pdf, get_document_images_from_db
+from app.services.pdf_service import (
+    PDFProcessingError,
+    create_text_previews,
+    extract_pages_from_pdf,
+    validate_pdf_file,
+)
+from app.services.vector_service import (
+    delete_document_vectors,
+    index_chunks,
+    search_similar_chunks,
+)
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/documents", tags=["documents"])
+
+
+def _gather_images_for_results(
+    results: List[dict],
+    fallback_doc_id: Optional[str],
+    db: Session,
+) -> List[dict]:
+    """Collect textbook images residing on the pages returned by semantic search."""
+    matched_pages_by_doc: Dict[str, Set[int]] = {}
+    for r in results:
+        d_id = r.get("document_id") or fallback_doc_id
+        if d_id:
+            matched_pages_by_doc.setdefault(d_id, set()).add(r["page_number"])
+
+    textbook_images: List[dict] = []
+    for d_id, pages in matched_pages_by_doc.items():
+        for p in sorted(pages):
+            imgs = get_document_images_from_db(doc_id=d_id, page_number=p, db=db)
+            textbook_images.extend(imgs)
+    return textbook_images
+
+
+def _safe_cleanup_doc_record(db: Session, doc_id: str) -> None:
+    """Remove an incomplete document record after a rejected or failed upload."""
+    try:
+        db.rollback()
+        orphan = db.query(Document).filter(Document.id == doc_id).first()
+        if orphan:
+            db.delete(orphan)
+            db.commit()
+    except Exception:
+        logger.exception("Failed to clean up orphaned document record doc_id=%s", doc_id)
+        db.rollback()
+
 
 @router.post("/upload", response_model=DocumentDetailSchema, status_code=status.HTTP_201_CREATED)
 async def upload_pdf(
     file: UploadFile = File(...),
     db: Session = Depends(get_db)
 ):
+    raw_filename = (file.filename or "").strip()
+    safe_filename = Path(raw_filename).name
+    if not safe_filename:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Uploaded file is missing a valid filename."
+        )
 
     # 1. Extension check
-    file_ext = Path(file.filename).suffix.lower()
+    file_ext = Path(safe_filename).suffix.lower()
     if file_ext not in ALLOWED_EXTENSIONS:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -33,8 +90,9 @@ async def upload_pdf(
         )
 
     # 2. Prepare DB record
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     doc_record = Document(
-        filename=file.filename,
+        filename=safe_filename,
         file_size=0,
         status="processing"
     )
@@ -42,15 +100,18 @@ async def upload_pdf(
     db.commit()
     db.refresh(doc_record)
 
-    saved_path = UPLOAD_DIR / f"{doc_record.id}.pdf"
+    doc_id = doc_record.id
+    saved_path = UPLOAD_DIR / f"{doc_id}.pdf"
+    doc_images_dir = IMAGES_DIR / doc_id
 
     try:
         # Save file to disk while counting size
         bytes_written = 0
+        max_bytes = MAX_FILE_SIZE_MB * 1024 * 1024
         with open(saved_path, "wb") as out_file:
             while chunk := await file.read(1024 * 1024):  # 1MB chunks
                 bytes_written += len(chunk)
-                if bytes_written > MAX_FILE_SIZE_MB * 1024 * 1024:
+                if bytes_written > max_bytes:
                     raise HTTPException(
                         status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
                         detail=f"File exceeds maximum allowed size of {MAX_FILE_SIZE_MB}MB."
@@ -62,9 +123,6 @@ async def upload_pdf(
         # 3. Validate & Extract Pages
         is_valid, error_msg = validate_pdf_file(saved_path)
         if not is_valid:
-            doc_record.status = "failed"
-            doc_record.error_message = error_msg
-            db.commit()
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"PDF Validation Error: {error_msg}"
@@ -80,11 +138,12 @@ async def upload_pdf(
             doc_record.error_message = "PDF uploaded successfully, but contains no selectable text (scanned image or empty pages)."
         else:
             doc_record.status = "extracted"
+            doc_record.error_message = None
 
         # Create DocumentPage DB records
         for p in pages_data:
             page_rec = DocumentPage(
-                document_id=doc_record.id,
+                document_id=doc_id,
                 page_number=p["page_number"],
                 char_count=p["char_count"],
                 word_count=p["word_count"],
@@ -95,11 +154,11 @@ async def upload_pdf(
 
         # Extract figures and diagrams from PDF
         try:
-            images_data = extract_images_from_pdf(saved_path, doc_record.id, pages_data)
+            images_data = extract_images_from_pdf(saved_path, doc_id, pages_data)
             for img in images_data:
                 img_rec = DocumentImage(
                     id=img["id"],
-                    document_id=doc_record.id,
+                    document_id=doc_id,
                     page_number=img["page_number"],
                     image_index=img["image_index"],
                     image_type=img["image_type"],
@@ -111,24 +170,24 @@ async def upload_pdf(
                     caption=img["caption"]
                 )
                 db.add(img_rec)
-        except Exception as img_err:
-            print(f"Warning: Image extraction error during upload: {img_err}")
+        except Exception:
+            logger.exception("Image extraction failed during upload for doc_id=%s", doc_id)
 
         # Auto-chunk and index in ChromaDB vector store if text was extracted
         if not all_empty:
             chunks_data = chunk_document_pages(
                 pages_data=pages_data,
                 document_name=doc_record.filename,
-                doc_id=doc_record.id,
+                doc_id=doc_id,
                 target_chunk_size=500,
                 chunk_overlap=60
             )
 
             for c in chunks_data:
-                c["document_id"] = doc_record.id
+                c["document_id"] = doc_id
                 chunk_rec = DocumentChunk(
                     id=c["chunk_id"],
-                    document_id=doc_record.id,
+                    document_id=doc_id,
                     document_name=c["document_name"],
                     page_number=c["page_number"],
                     chunk_index=c["chunk_index"],
@@ -140,28 +199,40 @@ async def upload_pdf(
 
             try:
                 index_chunks(chunks_data)
-            except Exception as vec_err:
-                print(f"Warning: Chroma vector indexing during upload: {vec_err}")
+            except Exception:
+                logger.exception("Chroma vector indexing failed during upload for doc_id=%s", doc_id)
 
         db.commit()
         db.refresh(doc_record)
         return doc_record
 
-
     except HTTPException:
-        # Cleanup file if uploaded
         if saved_path.exists():
             saved_path.unlink(missing_ok=True)
+        if doc_images_dir.exists():
+            shutil.rmtree(doc_images_dir, ignore_errors=True)
+        _safe_cleanup_doc_record(db, doc_id)
         raise
-    except Exception as e:
+    except PDFProcessingError as e:
         if saved_path.exists():
             saved_path.unlink(missing_ok=True)
-        doc_record.status = "failed"
-        doc_record.error_message = str(e)
-        db.commit()
+        if doc_images_dir.exists():
+            shutil.rmtree(doc_images_dir, ignore_errors=True)
+        _safe_cleanup_doc_record(db, doc_id)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"PDF Processing Error: {str(e)}"
+        )
+    except Exception:
+        logger.exception("Unhandled error while processing uploaded PDF doc_id=%s", doc_id)
+        if saved_path.exists():
+            saved_path.unlink(missing_ok=True)
+        if doc_images_dir.exists():
+            shutil.rmtree(doc_images_dir, ignore_errors=True)
+        _safe_cleanup_doc_record(db, doc_id)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"An error occurred while processing the PDF: {str(e)}"
+            detail="An unexpected error occurred while processing the PDF. Please try again."
         )
 
 
@@ -177,15 +248,21 @@ def extract_document_text_endpoint(doc_id: str, db: Session = Depends(get_db)):
 
     saved_path = UPLOAD_DIR / f"{doc.id}.pdf"
     if not saved_path.exists():
-        raise HTTPException(status_code=404, detail="PDF source file missing from disk storage.")
+        raise HTTPException(status_code=404, detail="PDF source file missing from storage.")
 
     try:
         pages_data = extract_pages_from_pdf(saved_path)
         doc.page_count = len(pages_data)
 
-        # Clear existing page and image records if any
+        # Clear existing page, image, and chunk records to avoid stale/duplicate entries
         db.query(DocumentPage).filter(DocumentPage.document_id == doc.id).delete()
         db.query(DocumentImage).filter(DocumentImage.document_id == doc.id).delete()
+        db.query(DocumentChunk).filter(DocumentChunk.document_id == doc.id).delete()
+
+        # Clear old extracted image files on disk before re-extraction
+        doc_images_dir = IMAGES_DIR / doc.id
+        if doc_images_dir.exists():
+            shutil.rmtree(doc_images_dir, ignore_errors=True)
 
         empty_count = sum(1 for p in pages_data if p["is_empty"])
         extracted_count = len(pages_data) - empty_count
@@ -230,8 +307,39 @@ def extract_document_text_endpoint(doc_id: str, db: Session = Depends(get_db)):
                 )
                 db.add(img_rec)
                 db_images.append(img_rec)
-        except Exception as img_err:
-            print(f"Warning: Image extraction error: {img_err}")
+        except Exception:
+            logger.exception("Image extraction failed during re-extract for doc_id=%s", doc.id)
+
+        # Re-chunk and refresh vector index cleanly
+        try:
+            delete_document_vectors(doc.id)
+        except Exception:
+            logger.exception("Failed to clear old vectors during re-extract for doc_id=%s", doc.id)
+
+        if extracted_count > 0:
+            chunks_data = chunk_document_pages(
+                pages_data=pages_data,
+                document_name=doc.filename,
+                doc_id=doc.id,
+                target_chunk_size=500,
+                chunk_overlap=60
+            )
+            for c in chunks_data:
+                c["document_id"] = doc.id
+                db.add(DocumentChunk(
+                    id=c["chunk_id"],
+                    document_id=doc.id,
+                    document_name=c["document_name"],
+                    page_number=c["page_number"],
+                    chunk_index=c["chunk_index"],
+                    char_count=c["char_count"],
+                    word_count=c["word_count"],
+                    text_content=c["text"]
+                ))
+            try:
+                index_chunks(chunks_data)
+            except Exception:
+                logger.exception("Chroma indexing failed during re-extract for doc_id=%s", doc.id)
 
         db.commit()
         db.refresh(doc)
@@ -253,32 +361,37 @@ def extract_document_text_endpoint(doc_id: str, db: Session = Depends(get_db)):
         }
 
     except PDFProcessingError as e:
+        db.rollback()
         doc.status = "failed"
         doc.error_message = str(e)
         db.commit()
         raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
+    except Exception:
+        logger.exception("Text extraction failed for doc_id=%s", doc.id)
+        db.rollback()
         doc.status = "failed"
-        doc.error_message = str(e)
+        doc.error_message = "Text extraction failed due to an internal processing error."
         db.commit()
-        raise HTTPException(status_code=500, detail=f"Text extraction failed: {str(e)}")
+        raise HTTPException(status_code=500, detail="Text extraction failed. Please try again.")
 
 
 @router.post("/{doc_id}/chunk", response_model=ChunkingResponseSchema)
 def chunk_document_endpoint(
     doc_id: str,
-    target_chunk_size: int = 500,
-    chunk_overlap: int = 50,
+    target_chunk_size: int = Query(500, ge=100, le=5000),
+    chunk_overlap: int = Query(50, ge=0, le=1000),
     db: Session = Depends(get_db)
 ):
     """
     Splits extracted PDF text into semantic sentence-aware chunks suitable for RAG / vector search.
     Preserves document name, page number, and chunk ID metadata per chunk.
-    Stores chunks in database.
+    Stores chunks in database and refreshes ChromaDB vectors without stale entries.
     """
     doc = db.query(Document).filter(Document.id == doc_id).first()
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found.")
+
+    safe_overlap = min(chunk_overlap, max(0, target_chunk_size - 1))
 
     pages = db.query(DocumentPage).filter(DocumentPage.document_id == doc.id).order_by(DocumentPage.page_number.asc()).all()
 
@@ -302,14 +415,15 @@ def chunk_document_endpoint(
         document_name=doc.filename,
         doc_id=doc.id,
         target_chunk_size=target_chunk_size,
-        chunk_overlap=chunk_overlap
+        chunk_overlap=safe_overlap
     )
 
-    # Save chunks to database
+    # Replace chunks in database
     db.query(DocumentChunk).filter(DocumentChunk.document_id == doc.id).delete()
 
     db_chunks = []
     for c in chunks_data:
+        c["document_id"] = doc.id
         chunk_rec = DocumentChunk(
             id=c["chunk_id"],
             document_id=doc.id,
@@ -325,13 +439,13 @@ def chunk_document_endpoint(
 
     db.commit()
 
-    # Index chunks in ChromaDB vector store
-    for c in chunks_data:
-        c["document_id"] = doc.id
+    # Clear old vectors before re-indexing so changed chunk counts don't leave stale entries
     try:
-        index_chunks(chunks_data)
-    except Exception as e:
-        print(f"Warning: ChromaDB indexing error: {e}")
+        delete_document_vectors(doc.id)
+        if chunks_data:
+            index_chunks(chunks_data)
+    except Exception:
+        logger.exception("ChromaDB re-indexing failed for doc_id=%s", doc.id)
 
     return {
         "document_id": doc.id,
@@ -378,19 +492,7 @@ def search_textbook_chunks_post(
         top_k=req.top_k,
         document_id=req.document_id
     )
-
-    # Gather matching textbook images on the result pages
-    matched_pages_by_doc = {}
-    for r in results:
-        d_id = r.get("document_id") or req.document_id
-        if d_id:
-            matched_pages_by_doc.setdefault(d_id, set()).add(r["page_number"])
-
-    textbook_images = []
-    for d_id, pages in matched_pages_by_doc.items():
-        for p in pages:
-            imgs = get_document_images_from_db(doc_id=d_id, page_number=p, db=db)
-            textbook_images.extend(imgs)
+    textbook_images = _gather_images_for_results(results, req.document_id, db)
 
     return {
         "query": req.query,
@@ -402,8 +504,8 @@ def search_textbook_chunks_post(
 
 @router.get("/search", response_model=SearchResponseSchema)
 def search_textbook_chunks_get(
-    query: str,
-    top_k: int = 5,
+    query: str = Query(..., min_length=1),
+    top_k: int = Query(5, ge=1, le=20),
     document_id: Optional[str] = None,
     db: Session = Depends(get_db)
 ):
@@ -415,18 +517,7 @@ def search_textbook_chunks_get(
         top_k=top_k,
         document_id=document_id
     )
-
-    matched_pages_by_doc = {}
-    for r in results:
-        d_id = r.get("document_id") or document_id
-        if d_id:
-            matched_pages_by_doc.setdefault(d_id, set()).add(r["page_number"])
-
-    textbook_images = []
-    for d_id, pages in matched_pages_by_doc.items():
-        for p in pages:
-            imgs = get_document_images_from_db(doc_id=d_id, page_number=p, db=db)
-            textbook_images.extend(imgs)
+    textbook_images = _gather_images_for_results(results, document_id, db)
 
     return {
         "query": query,
@@ -465,14 +556,13 @@ def delete_document(doc_id: str, db: Session = Depends(get_db)):
     # Delete extracted images directory
     doc_images_dir = IMAGES_DIR / doc.id
     if doc_images_dir.exists():
-        import shutil
         shutil.rmtree(doc_images_dir, ignore_errors=True)
 
     # Delete vectors from ChromaDB
     try:
         delete_document_vectors(doc.id)
-    except Exception as e:
-        print(f"Warning: Chroma vector delete error: {e}")
+    except Exception:
+        logger.exception("Chroma vector delete failed for doc_id=%s", doc.id)
 
     db.delete(doc)
     db.commit()

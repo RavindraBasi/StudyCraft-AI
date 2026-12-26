@@ -1,17 +1,29 @@
+import logging
 import os
 import re
 import time
-from typing import List, Dict, Any, Optional
+from typing import Any, Dict, List, Optional, Set, Tuple
 from google import genai
 from google.genai import types
 
-
-from app.core.config import GEMINI_API_KEY, GEMINI_MODEL
+from app.core.config import (
+    GEMINI_API_KEY,
+    GEMINI_FALLBACK_MODELS,
+    GEMINI_MAX_RETRIES,
+    GEMINI_MODEL,
+    GEMINI_TIMEOUT_SECONDS,
+)
 from app.services.vector_service import search_similar_chunks
 
+logger = logging.getLogger(__name__)
+
+
 class GeminiServiceError(Exception):
-    """Custom exception for Gemini API invocation errors."""
-    pass
+    """Custom exception for Gemini API invocation errors with HTTP status hint."""
+
+    def __init__(self, message: str, status_code: int = 500):
+        super().__init__(message)
+        self.status_code = status_code
 
 SYSTEM_INSTRUCTION = """You are an expert Academic Tutor and Exam Preparation AI.
 Your goal is to generate clear, high-yield, exam-oriented study notes for students strictly based on their supplied textbook material.
@@ -67,22 +79,150 @@ def parse_markdown_sections(md_text: str) -> Dict[str, str]:
         return sections
 
     patterns = [
-        ("definition", r'(?:##\s*(?:1[\.\s]*)?Definition|\*\*1[\.\s]*Definition\*\*)(.*?)(?=(?:##|\*\*2|\*\*3|\*\*4|\*\*5|\*\*6|\*\*7|\*\*8|\Z))'),
-        ("explanation", r'(?:##\s*(?:2[\.\s]*)?Explanation|\*\*2[\.\s]*Explanation\*\*)(.*?)(?=(?:##|\*\*3|\*\*4|\*\*5|\*\*6|\*\*7|\*\*8|\Z))'),
-        ("important_concepts", r'(?:##\s*(?:3[\.\s]*)?Important Concepts|\*\*3[\.\s]*Important Concepts\*\*)(.*?)(?=(?:##|\*\*4|\*\*5|\*\*6|\*\*7|\*\*8|\Z))'),
-        ("working_process", r'(?:##\s*(?:4[\.\s]*)?Working\s*(?:/|and|\s*)\s*Process|\*\*4[\.\s]*Working\s*(?:/|and|\s*)\s*Process\*\*)(.*?)(?=(?:##|\*\*5|\*\*6|\*\*7|\*\*8|\Z))'),
-        ("example", r'(?:##\s*(?:5[\.\s]*)?Example|\*\*5[\.\s]*Example\*\*)(.*?)(?=(?:##|\*\*6|\*\*7|\*\*8|\Z))'),
-        ("exam_points", r'(?:##\s*(?:6[\.\s]*)?Important Exam Points|\*\*6[\.\s]*Important Exam Points\*\*)(.*?)(?=(?:##|\*\*7|\*\*8|\Z))'),
-        ("quick_revision", r'(?:##\s*(?:7[\.\s]*)?Short Revision Summary|\*\*7[\.\s]*Short Revision Summary\*\*|##\s*Quick Revision|\*\*Quick Revision\*\*)(.*?)(?=(?:##|\*\*8|\Z))'),
-        ("sources", r'(?:##\s*(?:8[\.\s]*)?Source Pages|\*\*8[\.\s]*Source Pages\*\*)(.*?)(?=(?:##|\Z))'),
+        ("definition", r'(?:^##(?!#)\s*(?:1[\.\s]*)?Definition|\*\*1[\.\s]*Definition\*\*)(.*?)(?=(?:^##(?!#)|\*\*2[\.\s]*Explanation\*\*|\*\*3[\.\s]*Important Concepts\*\*|\*\*4[\.\s]*Working|\*\*5[\.\s]*Example\*\*|\*\*6[\.\s]*Important Exam Points\*\*|\*\*7[\.\s]*(?:Short Revision|Quick Revision)|\*\*8[\.\s]*Source Pages\*\*|\Z))'),
+        ("explanation", r'(?:^##(?!#)\s*(?:2[\.\s]*)?Explanation|\*\*2[\.\s]*Explanation\*\*)(.*?)(?=(?:^##(?!#)|\*\*3[\.\s]*Important Concepts\*\*|\*\*4[\.\s]*Working|\*\*5[\.\s]*Example\*\*|\*\*6[\.\s]*Important Exam Points\*\*|\*\*7[\.\s]*(?:Short Revision|Quick Revision)|\*\*8[\.\s]*Source Pages\*\*|\Z))'),
+        ("important_concepts", r'(?:^##(?!#)\s*(?:3[\.\s]*)?Important Concepts|\*\*3[\.\s]*Important Concepts\*\*)(.*?)(?=(?:^##(?!#)|\*\*4[\.\s]*Working|\*\*5[\.\s]*Example\*\*|\*\*6[\.\s]*Important Exam Points\*\*|\*\*7[\.\s]*(?:Short Revision|Quick Revision)|\*\*8[\.\s]*Source Pages\*\*|\Z))'),
+        ("working_process", r'(?:^##(?!#)\s*(?:4[\.\s]*)?Working\s*(?:/|and|\s*)\s*Process|\*\*4[\.\s]*Working\s*(?:/|and|\s*)\s*Process\*\*)(.*?)(?=(?:^##(?!#)|\*\*5[\.\s]*Example\*\*|\*\*6[\.\s]*Important Exam Points\*\*|\*\*7[\.\s]*(?:Short Revision|Quick Revision)|\*\*8[\.\s]*Source Pages\*\*|\Z))'),
+        ("example", r'(?:^##(?!#)\s*(?:5[\.\s]*)?Example|\*\*5[\.\s]*Example\*\*)(.*?)(?=(?:^##(?!#)|\*\*6[\.\s]*Important Exam Points\*\*|\*\*7[\.\s]*(?:Short Revision|Quick Revision)|\*\*8[\.\s]*Source Pages\*\*|\Z))'),
+        ("exam_points", r'(?:^##(?!#)\s*(?:6[\.\s]*)?Important Exam Points|\*\*6[\.\s]*Important Exam Points\*\*)(.*?)(?=(?:^##(?!#)|\*\*7[\.\s]*(?:Short Revision|Quick Revision)|\*\*8[\.\s]*Source Pages\*\*|\Z))'),
+        ("quick_revision", r'(?:^##(?!#)\s*(?:7[\.\s]*)?Short Revision Summary|\*\*7[\.\s]*Short Revision Summary\*\*|^##(?!#)\s*Quick Revision|\*\*Quick Revision\*\*)(.*?)(?=(?:^##(?!#)|\*\*8[\.\s]*Source Pages\*\*|\Z))'),
+        ("sources", r'(?:^##(?!#)\s*(?:8[\.\s]*)?Source Pages|\*\*8[\.\s]*Source Pages\*\*)(.*?)(?=(?:^##(?!#)|\Z))'),
     ]
 
     for key, pattern in patterns:
-        match = re.search(pattern, md_text, re.IGNORECASE | re.DOTALL)
+        match = re.search(pattern, md_text, re.IGNORECASE | re.DOTALL | re.MULTILINE)
         if match:
             sections[key] = match.group(1).strip()
 
     return sections
+
+
+def _classify_gemini_error(err: Exception) -> Tuple[str, str, int]:
+    """
+    Classifies Gemini exceptions into (category, user_message, http_status).
+    Categories: 'auth', 'bad_request', 'quota', 'rate_limit', 'model_unavailable',
+                'timeout', 'transient', 'unknown'.
+    """
+    err_str = str(err).lower()
+    if any(k in err_str for k in ["api_key_invalid", "api key not valid", "invalid api key", "unauthenticated", "401", "permission_denied", "403"]):
+        return (
+            "auth",
+            "Gemini API credentials are invalid or lack permission. Please verify GEMINI_API_KEY in backend/.env.",
+            401,
+        )
+    if any(k in err_str for k in ["quota", "resource_exhausted", "billing"]):
+        return (
+            "quota",
+            "Gemini API quota has been exhausted. Please check your API quota or retry later.",
+            429,
+        )
+    if any(k in err_str for k in ["429", "rate limit", "too many requests"]):
+        return (
+            "rate_limit",
+            "Gemini API rate limit reached. Please wait a moment and try again.",
+            429,
+        )
+    if any(k in err_str for k in ["timeout", "timed out", "deadline_exceeded", "504"]):
+        return (
+            "timeout",
+            "Gemini API request timed out. Please try again.",
+            504,
+        )
+    if any(k in err_str for k in ["not found", "404", "is not supported", "model_not_found", "deprecated"]):
+        return (
+            "model_unavailable",
+            "The configured Gemini model is unavailable. Please verify GEMINI_MODEL in backend/.env.",
+            503,
+        )
+    if any(k in err_str for k in ["503", "unavailable", "overloaded", "502", "500", "internal", "temporarily", "connection"]):
+        return (
+            "transient",
+            "Gemini API is temporarily unavailable. Please try again shortly.",
+            503,
+        )
+    if any(k in err_str for k in ["400", "invalid_argument", "invalid argument"]):
+        return (
+            "bad_request",
+            "Gemini rejected the generation request parameters.",
+            400,
+        )
+    return (
+        "unknown",
+        "Failed to generate study notes with Gemini. Please check server logs for details.",
+        502,
+    )
+
+
+def _extract_response_text(response: Any) -> str:
+    """Safely extracts generated text from a google-genai response object."""
+    if response is None:
+        raise GeminiServiceError(
+            "Gemini returned an empty response. Please try again.",
+            status_code=502,
+        )
+
+    try:
+        text = getattr(response, "text", None)
+    except Exception as exc:
+        logger.warning("Unexpected response format reading Gemini response.text: %s", type(exc).__name__)
+        raise GeminiServiceError(
+            "Gemini returned an unexpected response format. Please try again.",
+            status_code=502,
+        )
+
+    if text is None:
+        raise GeminiServiceError(
+            "Gemini returned no text content for this topic. Please try rephrasing.",
+            status_code=502,
+        )
+    if not isinstance(text, str):
+        raise GeminiServiceError(
+            "Gemini returned an unexpected response format. Please try again.",
+            status_code=502,
+        )
+    cleaned = text.strip()
+    if not cleaned:
+        raise GeminiServiceError(
+            "Gemini returned empty study notes. Please try again.",
+            status_code=502,
+        )
+    return cleaned
+
+
+def _build_gemini_client(api_key: str) -> genai.Client:
+    """Create a Gemini client with configured request timeout when supported."""
+    timeout_ms = GEMINI_TIMEOUT_SECONDS * 1000
+    try:
+        http_options = types.HttpOptions(timeout=timeout_ms)
+        return genai.Client(api_key=api_key, http_options=http_options)
+    except Exception:
+        return genai.Client(api_key=api_key)
+
+
+def _gather_textbook_images_for_notes(
+    retrieved_chunks: List[Dict[str, Any]],
+    source_pages: List[int],
+    document_id: Optional[str],
+) -> List[Dict[str, Any]]:
+    """Collect textbook images from cited pages across single or multi-document scopes."""
+    from app.services.image_service import get_document_images_from_db
+
+    textbook_images: List[Dict[str, Any]] = []
+    if document_id:
+        for page_num in source_pages:
+            textbook_images.extend(get_document_images_from_db(document_id, page_number=page_num))
+        if not textbook_images:
+            textbook_images = get_document_images_from_db(document_id)[:4]
+    else:
+        matched_pages_by_doc: Dict[str, Set[int]] = {}
+        for chunk in retrieved_chunks:
+            d_id = chunk.get("document_id")
+            if d_id:
+                matched_pages_by_doc.setdefault(d_id, set()).add(chunk["page_number"])
+        for d_id, pages in matched_pages_by_doc.items():
+            for page_num in sorted(pages):
+                textbook_images.extend(get_document_images_from_db(d_id, page_number=page_num))
+    return textbook_images
 
 
 def generate_exam_notes(
@@ -101,10 +241,11 @@ def generate_exam_notes(
     if not topic or not topic.strip():
         raise ValueError("Topic cannot be empty.")
 
-    effective_api_key = api_key or GEMINI_API_KEY or os.getenv("GEMINI_API_KEY", "")
+    effective_api_key = (api_key or GEMINI_API_KEY or os.getenv("GEMINI_API_KEY", "")).strip()
     if not effective_api_key:
         raise GeminiServiceError(
-            "Gemini API Key is missing. Please set GEMINI_API_KEY in backend/.env or provide it in the request."
+            "Gemini API Key is missing. Please set GEMINI_API_KEY in backend/.env or provide it in the API Key settings.",
+            status_code=503,
         )
 
     # Step 1 & 2: Semantic Vector Retrieval from ChromaDB
@@ -173,7 +314,8 @@ def generate_exam_notes(
     if not retrieved_chunks:
         raise GeminiServiceError(
             f"No relevant textbook content found in vector database for topic '{topic}'. "
-            "Please ensure the textbook contains text and is indexed."
+            "Please ensure the textbook contains text and is indexed.",
+            status_code=404,
         )
 
     # Extract unique source pages & document names
@@ -206,76 +348,88 @@ SOURCE PAGES IDENTIFIED:
 
 Please generate the complete study notes following the 8 required sections (Definition, Explanation, Important Concepts, Working/Process, Example, Important Exam Points, Short Revision Summary, Source Pages)."""
 
-    # Step 4: Call Gemini API using google.genai Client
-    model_candidates = [
-        GEMINI_MODEL or "gemini-flash-latest",
-        "gemini-flash-latest",
-        "gemini-3.5-flash",
-        "gemini-3.7-flash"
-    ]
-    # Remove duplicates preserving order
-    seen = set()
-    models_to_try = [m for m in model_candidates if not (m in seen or seen.add(m))]
+    # Step 4: Call Gemini API using configurable primary + fallback models
+    model_candidates = [GEMINI_MODEL or "gemini-flash-latest", *GEMINI_FALLBACK_MODELS]
+    seen: Set[str] = set()
+    models_to_try = [m for m in model_candidates if m and not (m in seen or seen.add(m))]
 
-    last_error = None
-    client = genai.Client(api_key=effective_api_key)
+    last_user_message = "Failed to generate study notes with Gemini."
+    last_status_code = 502
+    client = _build_gemini_client(effective_api_key)
 
     for current_model in models_to_try:
-        try:
-            response = client.models.generate_content(
-                model=current_model,
-                contents=user_prompt,
-                config=types.GenerateContentConfig(
-                    system_instruction=SYSTEM_INSTRUCTION,
-                    temperature=0.2,  # Low temperature for factual precision
-                    top_p=0.95
-                )
-            )
-
-            notes_markdown = response.text or ""
-            parsed_sections = parse_markdown_sections(notes_markdown)
-
-            # Step 5: Gather Textbook Images & Web Educational Diagrams
-            textbook_images = []
-            if document_id:
-                from app.services.image_service import get_document_images_from_db
-                # First get images on source pages
-                for page_num in source_pages:
-                    page_imgs = get_document_images_from_db(document_id, page_number=page_num)
-                    textbook_images.extend(page_imgs)
-                # If no images on source pages specifically, get overall document images (up to 4)
-                if not textbook_images:
-                    all_doc_imgs = get_document_images_from_db(document_id)
-                    textbook_images = all_doc_imgs[:4]
-
-            # Fetch relevant web educational diagrams for this topic
-            from app.services.image_service import fetch_web_educational_images
-            web_images = []
+        max_attempts = 1 + max(0, GEMINI_MAX_RETRIES)
+        for attempt in range(max_attempts):
             try:
-                web_images = fetch_web_educational_images(topic.strip(), limit=6)
-            except Exception as w_err:
-                print(f"Warning: Web images fetch error: {w_err}")
+                response = client.models.generate_content(
+                    model=current_model,
+                    contents=user_prompt,
+                    config=types.GenerateContentConfig(
+                        system_instruction=SYSTEM_INSTRUCTION,
+                        temperature=0.2,  # Low temperature for factual precision
+                        top_p=0.95
+                    )
+                )
 
-            return {
-                "topic": topic.strip(),
-                "document_id": document_id,
-                "document_name": primary_doc_name,
-                "source_pages": source_pages,
-                "retrieved_chunks_count": len(retrieved_chunks),
-                "notes_markdown": notes_markdown,
-                "sections": parsed_sections,
-                "retrieved_chunks": retrieved_chunks,
-                "textbook_images": textbook_images,
-                "web_images": web_images
-            }
-        except Exception as e:
-            last_error = e
-            err_str = str(e).lower()
-            if any(k in err_str for k in ["not found", "404", "400", "503", "unavailable", "demand", "429", "resource_exhausted", "quota", "overloaded", "timeout"]):
-                time.sleep(0.5)
-                continue  # Automatically failover to next model
-            raise GeminiServiceError(f"Gemini API error: {str(e)}")
+                notes_markdown = _extract_response_text(response)
+                parsed_sections = parse_markdown_sections(notes_markdown)
 
-    raise GeminiServiceError(f"Gemini generation error across models: {str(last_error)}")
+                # Step 5: Gather Textbook Images & Web Educational Diagrams
+                textbook_images = _gather_textbook_images_for_notes(
+                    retrieved_chunks=retrieved_chunks,
+                    source_pages=source_pages,
+                    document_id=document_id,
+                )
+
+                from app.services.image_service import fetch_web_educational_images
+                web_images = []
+                try:
+                    web_images = fetch_web_educational_images(topic.strip(), limit=6)
+                except Exception:
+                    logger.warning("Web diagram fetch failed for topic=%r", topic.strip())
+
+                return {
+                    "topic": topic.strip(),
+                    "document_id": document_id,
+                    "document_name": primary_doc_name,
+                    "source_pages": source_pages,
+                    "retrieved_chunks_count": len(retrieved_chunks),
+                    "notes_markdown": notes_markdown,
+                    "sections": parsed_sections,
+                    "retrieved_chunks": retrieved_chunks,
+                    "textbook_images": textbook_images,
+                    "web_images": web_images
+                }
+            except GeminiServiceError:
+                raise
+            except Exception as e:
+                category, user_msg, status_code = _classify_gemini_error(e)
+                last_user_message = user_msg
+                last_status_code = status_code
+                logger.warning(
+                    "Gemini call failed (model=%s, attempt=%d/%d, category=%s)",
+                    current_model, attempt + 1, max_attempts, category
+                )
+
+                # Never retry permanent configuration or credential errors
+                if category in ("auth", "bad_request", "quota"):
+                    raise GeminiServiceError(user_msg, status_code=status_code)
+
+                # Move straight to next fallback model if this model is unavailable
+                if category == "model_unavailable":
+                    break
+
+                # Retry bounded times for transient errors / rate limits / timeouts
+                if category in ("transient", "rate_limit", "timeout") and attempt + 1 < max_attempts:
+                    time.sleep(0.5 * (attempt + 1))
+                    continue
+
+                # Exhausted retries for this model: try fallback only on transient/timeout errors
+                if category in ("transient", "timeout"):
+                    break
+
+                raise GeminiServiceError(user_msg, status_code=status_code)
+
+    raise GeminiServiceError(last_user_message, status_code=last_status_code)
 
 

@@ -1,16 +1,23 @@
 # Python & Virtual Environment
 backend/venv/
+venv/
+.venv/
+__pycache__/
 backend/__pycache__/
 *.pyc
 *.pyo
 *.pyd
 .pytest_cache/
 
-# Databases & Storage
+# Databases & Runtime Storage
+*.db
+*.sqlite3
 backend/sqlite.db
 backend/storage/
+backend/storage/chromadb/
 backend/storage/chroma_db/
 backend/storage/uploads/
+backend/storage/images/
 
 # Node & Frontend
 node_modules/
@@ -21,8 +28,14 @@ frontend/dist-ssr/
 
 # Environment Variables & Secrets
 .env
-.env.local
+.env.*
+!.env.example
 backend/.env
+backend/.env.*
+!backend/.env.example
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
 
 # IDE / OS
 .vscode/

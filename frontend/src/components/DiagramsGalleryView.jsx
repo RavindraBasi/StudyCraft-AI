@@ -4,7 +4,7 @@ import {
   ZoomIn, Filter, Layers, AlertCircle, RefreshCw
 } from 'lucide-react';
 import ImageLightboxModal from './ImageLightboxModal';
-import { fetchWebImages, fetchDocumentImages } from '../services/api';
+import { fetchWebImages, fetchDocumentImages, resolveAssetUrl } from '../services/api';
 
 const QUICK_DIAGRAM_TOPICS = [
   'Photosynthesis Diagram',
@@ -247,7 +247,7 @@ export default function DiagramsGalleryView({
         ) : filteredTextbookImages.length > 0 ? (
           <div className="diagrams-grid">
             {filteredTextbookImages.map((img) => {
-              const fullSrc = img.image_url ? `http://localhost:8000${img.image_url}` : '';
+              const fullSrc = resolveAssetUrl(img.image_url);
               return (
                 <div
                   key={img.id}
@@ -260,6 +260,9 @@ export default function DiagramsGalleryView({
                       alt={img.caption || `Page ${img.page_number} Figure`}
                       className="diagram-thumb"
                       loading="lazy"
+                      onError={(e) => {
+                        e.currentTarget.style.visibility = 'hidden';
+                      }}
                     />
                     <div className="diagram-overlay-action">
                       <ZoomIn size={20} />
@@ -318,6 +321,14 @@ export default function DiagramsGalleryView({
               Searching Wikipedia and Wikimedia Commons repository
             </p>
           </div>
+        ) : webSearchError ? (
+          <div className="error-banner" style={{ marginTop: '0.5rem' }}>
+            <AlertCircle size={20} style={{ flexShrink: 0 }} />
+            <div>
+              <strong>Diagram Search Error</strong>
+              <p style={{ margin: '0.2rem 0 0' }}>{webSearchError}</p>
+            </div>
+          </div>
         ) : webImages.length > 0 ? (
           <div className="diagrams-grid">
             {webImages.map((wImg) => (
@@ -328,10 +339,13 @@ export default function DiagramsGalleryView({
               >
                 <div className="diagram-thumb-wrap">
                   <img
-                    src={wImg.thumbnail_url || wImg.image_url}
+                    src={resolveAssetUrl(wImg.thumbnail_url || wImg.image_url)}
                     alt={wImg.title}
                     className="diagram-thumb"
                     loading="lazy"
+                    onError={(e) => {
+                      e.currentTarget.style.visibility = 'hidden';
+                    }}
                   />
                   <div className="diagram-overlay-action">
                     <ZoomIn size={20} />

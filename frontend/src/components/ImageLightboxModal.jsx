@@ -1,12 +1,19 @@
 import React, { useState, useEffect } from 'react';
 import {
   X, ZoomIn, ZoomOut, RotateCcw, ExternalLink, Download,
-  Copy, Check, BookOpen, Globe, Info, Maximize2
+  Copy, Check, BookOpen, Globe, Info, AlertCircle
 } from 'lucide-react';
+import { resolveAssetUrl } from '../services/api';
 
 export default function ImageLightboxModal({ image, onClose }) {
   const [zoomLevel, setZoomLevel] = useState(1);
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [imageError, setImageError] = useState(false);
+
+  useEffect(() => {
+    setImageError(false);
+    setZoomLevel(1);
+  }, [image?.id, image?.image_url, image?.thumbnail_url]);
 
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -22,7 +29,7 @@ export default function ImageLightboxModal({ image, onClose }) {
 
   const isTextbookImage = Boolean(image.document_id || image.page_number);
   const rawUrl = image.image_url || image.thumbnail_url || '';
-  const fullSrc = rawUrl.startsWith('http') ? rawUrl : `http://localhost:8000${rawUrl}`;
+  const fullSrc = resolveAssetUrl(rawUrl);
 
   const handleZoomIn = () => setZoomLevel((prev) => Math.min(prev + 0.3, 3));
   const handleZoomOut = () => setZoomLevel((prev) => Math.max(prev - 0.3, 0.5));
@@ -135,20 +142,28 @@ export default function ImageLightboxModal({ image, onClose }) {
 
         {/* Main Image Stage */}
         <div className="lightbox-stage">
-          <div
-            className="lightbox-image-wrapper"
-            style={{
-              transform: `scale(${zoomLevel})`,
-              transition: 'transform 0.2s cubic-bezier(0.16, 1, 0.3, 1)'
-            }}
-          >
-            <img
-              src={fullSrc}
-              alt={image.title || 'Diagram'}
-              className="lightbox-img"
-              loading="eager"
-            />
-          </div>
+          {imageError || !fullSrc ? (
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.6rem', color: 'var(--text-secondary)', padding: '2rem', textAlign: 'center' }}>
+              <AlertCircle size={32} />
+              <p style={{ margin: 0, fontSize: '0.95rem' }}>Unable to load this image. The source may be unavailable.</p>
+            </div>
+          ) : (
+            <div
+              className="lightbox-image-wrapper"
+              style={{
+                transform: `scale(${zoomLevel})`,
+                transition: 'transform 0.2s cubic-bezier(0.16, 1, 0.3, 1)'
+              }}
+            >
+              <img
+                src={fullSrc}
+                alt={image.title || 'Diagram'}
+                className="lightbox-img"
+                loading="eager"
+                onError={() => setImageError(true)}
+              />
+            </div>
+          )}
         </div>
 
         {/* Footer / Description Bar */}

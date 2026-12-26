@@ -1,34 +1,42 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.core.database import engine, Base
-from app.api.router import api_router
+from fastapi.staticfiles import StaticFiles
 
-# Initialize database tables
+from app.api.router import api_router
+from app.core.config import CORS_ORIGINS, STORAGE_DIR
+from app.core.database import Base, engine
+
+# Ensure storage directory exists and initialize database tables
+STORAGE_DIR.mkdir(parents=True, exist_ok=True)
 Base.metadata.create_all(bind=engine)
 
 app = FastAPI(
     title="AI Study Assistant API",
-    description="Backend API for PDF uploading, page text extraction, note generation, and quizzes.",
-    version="1.0.0"
+    description="Backend API for PDF uploading, page text extraction, semantic search, diagram extraction, and exam note generation.",
+    version="1.0.0",
 )
 
-from fastapi.staticfiles import StaticFiles
-from app.core.config import STORAGE_DIR
-
-# Enable CORS for Vite frontend
+# Enable CORS for configured frontend origins
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173", "*"],
+    allow_origins=CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Mount static files for images and uploads
+# Mount static files for extracted images
 app.mount("/storage", StaticFiles(directory=str(STORAGE_DIR)), name="storage")
 
 app.include_router(api_router)
 
+
 @app.get("/")
 def root():
     return {"message": "AI Study Assistant API is running", "status": "online"}
+
+
+@app.get("/api/health")
+def health():
+    return {"message": "AI Study Assistant API is running", "status": "online"}
+

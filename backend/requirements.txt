@@ -3,8 +3,13 @@ uvicorn[standard]>=0.28.0
 pydantic>=2.6.0
 python-multipart>=0.0.9
 pypdf>=4.0.0
+pymupdf>=1.24.0
+Pillow>=10.2.0
 sqlalchemy>=2.0.28
 python-dotenv>=1.0.1
 chromadb>=0.4.24
+numpy>=1.26.0
+onnxruntime>=1.17.0
+tokenizers>=0.15.0
+huggingface_hub>=0.20.0
 google-genai>=0.1.1
-

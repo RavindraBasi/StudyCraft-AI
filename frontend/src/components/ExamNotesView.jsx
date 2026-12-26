@@ -6,6 +6,7 @@ import {
   Image as ImageIcon, ZoomIn, Globe, ExternalLink
 } from 'lucide-react';
 import ImageLightboxModal from './ImageLightboxModal';
+import { resolveAssetUrl } from '../services/api';
 
 export default function ExamNotesView({ notesData, isGenerating, onGenerateAgain, topic }) {
   const [copiedAll, setCopiedAll] = useState(false);
@@ -258,7 +259,7 @@ export default function ExamNotesView({ notesData, isGenerating, onGenerateAgain
             {filteredVisuals.map((vImg) => {
               const isTb = Boolean(vImg.document_id || vImg.page_number);
               const rawSrc = vImg.thumbnail_url || vImg.image_url || '';
-              const fullSrc = rawSrc.startsWith('http') ? rawSrc : `http://localhost:8000${rawSrc}`;
+              const fullSrc = resolveAssetUrl(rawSrc);
 
               return (
                 <div
@@ -272,6 +273,9 @@ export default function ExamNotesView({ notesData, isGenerating, onGenerateAgain
                       alt={vImg.title || vImg.caption || 'Diagram'}
                       className="note-visual-img"
                       loading="lazy"
+                      onError={(e) => {
+                        e.currentTarget.style.visibility = 'hidden';
+                      }}
                     />
                     <div className="note-visual-overlay">
                       <ZoomIn size={18} />

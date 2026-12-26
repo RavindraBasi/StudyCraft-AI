@@ -1,11 +1,15 @@
-from fastapi import APIRouter, HTTPException, Depends, status
+import logging
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.models.schemas import GenerateNotesRequestSchema, GenerateNotesResponseSchema, ErrorResponse
-from app.services.notes_service import generate_exam_notes, GeminiServiceError
+from app.models.schemas import GenerateNotesRequestSchema, GenerateNotesResponseSchema
+from app.services.notes_service import GeminiServiceError, generate_exam_notes
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/notes", tags=["notes"])
+
 
 @router.post("/generate", response_model=GenerateNotesResponseSchema, status_code=status.HTTP_200_OK)
 def generate_notes_endpoint(
@@ -28,7 +32,7 @@ def generate_notes_endpoint(
         return notes_data
     except GeminiServiceError as e:
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            status_code=getattr(e, "status_code", status.HTTP_500_INTERNAL_SERVER_ERROR),
             detail=str(e)
         )
     except ValueError as e:
@@ -36,8 +40,9 @@ def generate_notes_endpoint(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
         )
-    except Exception as e:
+    except Exception:
+        logger.exception("Unexpected error during note generation for topic=%r", req.topic)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"An unexpected error occurred during note generation: {str(e)}"
+            detail="An unexpected error occurred during note generation. Please try again."
         )

@@ -1,0 +1,5 @@
+# Development and automated testing dependencies
+-r requirements.txt
+reportlab>=4.0.0
+httpx>=0.27.0
+pytest>=8.0.0

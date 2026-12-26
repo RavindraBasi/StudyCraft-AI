@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Search, FileText, Sparkles, BookOpen, Image as ImageIcon, ZoomIn } from 'lucide-react';
 import ImageLightboxModal from './ImageLightboxModal';
+import { resolveAssetUrl } from '../services/api';
 
 export default function SearchResultsView({ searchData, isSearching, onGenerateNotesForTopic }) {
   const [activeLightboxImage, setActiveLightboxImage] = useState(null);
@@ -64,7 +65,7 @@ export default function SearchResultsView({ searchData, isSearching, onGenerateN
           </div>
           <div className="note-visuals-row">
             {textbook_images.map((img) => {
-              const fullSrc = img.image_url ? `http://localhost:8000${img.image_url}` : '';
+              const fullSrc = resolveAssetUrl(img.image_url);
               return (
                 <div
                   key={img.id}
@@ -77,6 +78,9 @@ export default function SearchResultsView({ searchData, isSearching, onGenerateN
                       alt={img.caption || `Page ${img.page_number} Figure`}
                       className="note-visual-img"
                       loading="lazy"
+                      onError={(e) => {
+                        e.currentTarget.style.visibility = 'hidden';
+                      }}
                     />
                     <div className="note-visual-overlay">
                       <ZoomIn size={18} />

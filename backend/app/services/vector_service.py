@@ -1,5 +1,10 @@
+import logging
 import os
-from typing import List, Dict, Any, Optional
+
+# Disable symlink warnings on Windows before importing huggingface_hub
+os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"
+
+from typing import Any, Dict, List, Optional
 import numpy as np
 import onnxruntime as ort
 import tokenizers
@@ -11,8 +16,16 @@ from chromadb.config import Settings
 
 from app.core.config import CHROMA_DIR
 
-# Disable symlink warnings on Windows
-os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"
+logger = logging.getLogger(__name__)
+
+
+def _resolve_hf_file(repo_id: str, filename: str) -> str:
+    """Prefer locally cached model files to avoid slow network checks on startup."""
+    try:
+        return hf_hub_download(repo_id=repo_id, filename=filename, local_files_only=True)
+    except Exception:
+        return hf_hub_download(repo_id=repo_id, filename=filename)
+
 
 class FastMiniLMEmbeddingFunction(EmbeddingFunction[Documents]):
     """
@@ -20,17 +33,24 @@ class FastMiniLMEmbeddingFunction(EmbeddingFunction[Documents]):
     Produces 384-dimensional dense semantic vectors with fast CPU inference.
     """
     def __init__(self):
-        self._model_path = hf_hub_download(
+        self._model_path = _resolve_hf_file(
             repo_id="Xenova/all-MiniLM-L6-v2",
             filename="onnx/model.onnx"
         )
-        self._tokenizer_path = hf_hub_download(
+        self._tokenizer_path = _resolve_hf_file(
             repo_id="Xenova/all-MiniLM-L6-v2",
             filename="tokenizer.json"
         )
 
-        self._tokenizer = tokenizers.Tokenizer.from_file(self._tokenizer_path)
-        self._tokenizer.enable_truncation(max_length=256)
+        tokenizer = tokenizers.Tokenizer.from_file(self._tokenizer_path)
+        if hasattr(tokenizer, "enable_truncation"):
+            # tokenizers < 1.0 API
+            tokenizer.enable_truncation(max_length=256)
+            self._tokenizer = tokenizer
+        else:
+            # tokenizers >= 1.0 API (requires Truncation config + compile())
+            tokenizer.truncation = tokenizers.Truncation(max_length=256)
+            self._tokenizer = tokenizer.compile()
 
         # Initialize ONNX runtime session with optimized thread count
         opts = ort.SessionOptions()
@@ -263,5 +283,5 @@ def delete_document_vectors(document_id: str, collection_name: str = "textbook_c
             collection.delete(ids=matches["ids"])
             return len(matches["ids"])
     except Exception:
-        pass
+        logger.warning("Failed to delete ChromaDB vectors for document_id=%s", document_id)
     return 0

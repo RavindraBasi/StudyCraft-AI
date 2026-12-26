@@ -1,6 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { Upload, FileText, AlertCircle, CheckCircle2, Loader2, X } from 'lucide-react';
-import { uploadPdf } from '../services/api';
+import { BACKEND_ORIGIN, uploadPdf } from '../services/api';
 
 export default function PdfUploader({ onUploadSuccess }) {
   const [selectedFile, setSelectedFile] = useState(null);
@@ -57,7 +57,7 @@ export default function PdfUploader({ onUploadSuccess }) {
       setIsUploading(false);
       const isNetworkErr = err.message && (err.message.includes('Failed to fetch') || err.message.includes('NetworkError'));
       if (isNetworkErr) {
-        setError('Cannot connect to backend server on http://localhost:8000. Please ensure the backend is running.');
+        setError(`Cannot connect to backend server at ${BACKEND_ORIGIN}. Please ensure the backend is running.`);
       } else {
         setError(err.message || 'Failed to upload PDF file.');
       }

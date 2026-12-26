@@ -4,7 +4,7 @@ import StudyCraftLogo from './components/StudyCraftLogo';
 import PdfUploader from './components/PdfUploader';
 import DocumentList from './components/DocumentList';
 import StudyPanel from './components/StudyPanel';
-import { fetchDocuments, fetchDocumentDetail, deleteDocument } from './services/api';
+import { BACKEND_ORIGIN, fetchDocuments, fetchDocumentDetail, deleteDocument } from './services/api';
 
 export default function App() {
   const [documents, setDocuments] = useState([]);
@@ -12,6 +12,7 @@ export default function App() {
   const [selectedDocDetail, setSelectedDocDetail] = useState(null);
   const [loadingDocs, setLoadingDocs] = useState(false);
   const [backendError, setBackendError] = useState(null);
+  const [actionError, setActionError] = useState(null);
   
   // Theme State: 'dark' | 'light'
   const [theme, setTheme] = useState(() => {
@@ -40,7 +41,7 @@ export default function App() {
       }
     } catch (err) {
       console.error('Failed to load documents:', err);
-      setBackendError('Could not connect to FastAPI backend at http://localhost:8000. Please ensure the backend server is running.');
+      setBackendError(`Could not connect to FastAPI backend at ${BACKEND_ORIGIN}. Please ensure the backend server is running.`);
     } finally {
       setLoadingDocs(false);
     }
@@ -73,6 +74,7 @@ export default function App() {
   };
 
   const handleDeleteDoc = async (docId) => {
+    setActionError(null);
     try {
       await deleteDocument(docId);
       const updatedDocs = documents.filter((d) => d.id !== docId);
@@ -87,6 +89,7 @@ export default function App() {
       }
     } catch (err) {
       console.error('Failed to delete document:', err);
+      setActionError(err.message || 'Failed to delete document.');
     }
   };
 
@@ -118,8 +121,8 @@ export default function App() {
               <WifiOff size={13} /> Disconnected
             </span>
           ) : (
-            <span className="badge badge-conn-online">
-              <span className="pulse-dot" /> Online (Port 8000)
+            <span className="badge badge-conn-online" title={`Connected to ${BACKEND_ORIGIN}`}>
+              <span className="pulse-dot" /> Online
             </span>
           )}
 
@@ -156,11 +159,25 @@ export default function App() {
             <strong>Backend Connection Offline</strong>
             <p style={{ margin: '0.2rem 0 0.5rem' }}>{backendError}</p>
             <p style={{ fontSize: '0.8rem', margin: 0, opacity: 0.9 }}>
-              To start backend: <code style={{ background: 'rgba(255,255,255,0.15)', padding: '0.1rem 0.4rem', borderRadius: '4px' }}>cd backend; .\venv\Scripts\uvicorn.exe app.main:app --reload --port 8000</code>
+              To start backend: <code style={{ background: 'rgba(255,255,255,0.15)', padding: '0.1rem 0.4rem', borderRadius: '4px' }}>cd backend; .\venv\Scripts\uvicorn.exe app.main:app --reload</code>
             </p>
           </div>
           <button className="btn btn-secondary btn-sm" onClick={loadDocuments}>
             Retry Connection
+          </button>
+        </div>
+      )}
+
+      {/* Action Error Banner */}
+      {actionError && !backendError && (
+        <div className="error-banner" style={{ margin: '1.25rem 2.5rem 0' }}>
+          <WifiOff size={20} />
+          <div style={{ flex: 1 }}>
+            <strong>Operation Error</strong>
+            <p style={{ margin: '0.2rem 0 0' }}>{actionError}</p>
+          </div>
+          <button className="btn btn-secondary btn-sm" onClick={() => setActionError(null)}>
+            Dismiss
           </button>
         </div>
       )}

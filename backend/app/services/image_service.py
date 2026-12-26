@@ -1,18 +1,20 @@
 import io
-import os
-import re
 import json
-import uuid
+import logging
+import re
 import urllib.parse
 import urllib.request
+import uuid
 from pathlib import Path
-from typing import List, Dict, Any, Optional
+from typing import Any, Dict, List, Optional
 from PIL import Image
 import pymupdf
 
-from app.core.config import IMAGES_DIR
+from app.core.config import IMAGES_DIR, STORAGE_DIR
 from app.models.db_models import DocumentImage
 from sqlalchemy.orm import Session
+
+logger = logging.getLogger(__name__)
 
 # Minimum pixel threshold to ignore tiny decorative icons, bullets, and lines
 MIN_IMAGE_WIDTH = 70
@@ -93,13 +95,15 @@ def extract_images_from_pdf(
                     # Validate with Pillow to ensure it's not a corrupted stream
                     try:
                         pil_img = Image.open(io.BytesIO(image_bytes))
-                        # If color mode is CMYK or not web-friendly, convert to RGB
-                        if pil_img.mode in ("CMYK", "P", "RGBA"):
-                            if image_ext in ("jpg", "jpeg"):
-                                pil_img = pil_img.convert("RGB")
+                        # If color mode is CMYK or not web-friendly for JPEG, convert and re-encode
+                        if pil_img.mode in ("CMYK", "P", "RGBA") and image_ext in ("jpg", "jpeg"):
+                            pil_img = pil_img.convert("RGB")
+                            out_buf = io.BytesIO()
+                            pil_img.save(out_buf, format="JPEG", quality=92)
+                            image_bytes = out_buf.getvalue()
                         width, height = pil_img.size
                     except Exception:
-                        pass
+                        logger.debug("Pillow validation skipped for xref=%s on page=%d", xref, page_num)
 
                     img_count_on_page += 1
                     img_id = str(uuid.uuid4())
@@ -119,14 +123,19 @@ def extract_images_from_pdf(
                         else:
                             caption = f"Figure on Page {page_num}: " + page_text[:120].strip() + ("..." if len(page_text) > 120 else "")
 
+                    try:
+                        rel_path = dest_path.relative_to(STORAGE_DIR).as_posix()
+                    except ValueError:
+                        rel_path = f"images/{doc_id}/{filename}"
+
                     extracted_images.append({
                         "id": img_id,
                         "document_id": doc_id,
                         "page_number": page_num,
                         "image_index": img_count_on_page,
                         "image_type": "embedded",
-                        "file_path": str(dest_path.relative_to(IMAGES_DIR.parent)),
-                        "image_url": f"/storage/images/{doc_id}/{filename}",
+                        "file_path": rel_path,
+                        "image_url": f"/storage/{rel_path}",
                         "width": width,
                         "height": height,
                         "format": image_ext,
@@ -134,15 +143,15 @@ def extract_images_from_pdf(
                         "caption": caption
                     })
 
-                except Exception as img_err:
-                    print(f"Warning: Failed to extract image xref {xref} on page {page_num}: {img_err}")
+                except Exception:
+                    logger.warning("Failed to extract image xref=%s on page=%d", xref, page_num)
                     continue
 
         pdf_doc.close()
         return extracted_images
 
-    except Exception as e:
-        print(f"Error during PDF image extraction: {e}")
+    except Exception:
+        logger.exception("Error during PDF image extraction for doc_id=%s", doc_id)
         return extracted_images
 
 
@@ -219,7 +228,7 @@ def fetch_web_educational_images(query: str, limit: int = 8) -> List[Dict[str, A
                     break
 
     except Exception as err:
-        print(f"Warning: Wikipedia image query error: {err}")
+        logger.warning("Wikipedia image query failed: %s", type(err).__name__)
 
     # Step 2: If we still need more images/diagrams, query Wikimedia Commons search specifically for drawings/diagrams
     if len(images_found) < limit:
@@ -278,7 +287,7 @@ def fetch_web_educational_images(query: str, limit: int = 8) -> List[Dict[str, A
                         break
 
         except Exception as err:
-            print(f"Warning: Wikimedia Commons diagram query error: {err}")
+            logger.warning("Wikimedia Commons diagram query failed: %s", type(err).__name__)
 
     return images_found
 
